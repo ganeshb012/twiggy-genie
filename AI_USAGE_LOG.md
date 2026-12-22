@@ -1,0 +1,18 @@
+# AI Usage Log — Twiggy Genie
+
+This file records actual AI-assisted engineering work performed during development and the manual/automated verification carried out.
+
+## Phase 1 — Foundation, Dataset Audit, Database & Authentication (2026-12-22)
+
+### AI-Assisted Work
+- **Environment inspection:** Checked installed versions of Python (`3.15.3`), Node.js (`v26.15.1`), npm (`11.11.1`), Git (`2.55.0.windows.5`), and existing repository state (single commit `79efa1b`).
+- **Dataset audit:** Inspected all six official files inside `twiggy_genie_v1/` (`restaurants.json`, `restaurants.csv`, `dishes.json`, `dishes.csv`, `intents.json`, `README.md`). Documented counts, inconsistencies (`spice_level` 0–5 vs README's 1–5; `price_band` 1–3 vs 1–4; duplicate dish names within every restaurant), and 8 prompt-injected restaurant descriptions in `docs/DATASET_ANALYSIS.md`.
+- **Project scaffolding:** Created modular backend layout (`api/`, `models/`, `schemas/`, `services/`, `auth/`, `database/`, `guardrails/`, `mcp/`, `agents/`, `simulator/`, `tests/`), minimal React/Vite/TS/Tailwind frontend scaffold, `scripts/seed_db.py`, `evals/`, `data/`, `.env.example`, and extended `.gitignore`.
+- **Database & migrations:** Implemented 12 SQLAlchemy 2 ORM models with foreign keys, constraints, indexes, and accurate `Numeric` types, plus Alembic configuration and initial migration `0001_initial_schema`.
+- **Authentication & eval endpoint:** Implemented salted `scrypt` password hashing, signed JWT creation/validation (`PyJWT`), `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/profile`, `PATCH /api/profile`, and exact-contract `POST /api/eval/token` with deterministic city-center coordinates.
+- **Idempotent seeding:** Implemented `backend/app/services/seed.py` and CLI wrapper `scripts/seed_db.py` preserving exact IDs (`R001`–`R120`, `D0001`–`D3000`).
+- **Testing & documentation:** Authored pytest tests covering dataset invariants, duplicate-free seeding, registration, login, invalid credentials, profile validation, JWT expiry/validation, eval token creation, and cross-user isolation. Updated `README.md` and `ARCHITECTURE.md`.
+
+### Verification Status
+- Automated tests executed against an isolated temporary SQLite database (results recorded in Phase 1 completion report).
+- **Pending manual verification:** Live PostgreSQL / Neon connection, `alembic upgrade head`, and `python scripts/seed_db.py` once `DATABASE_URL` is configured in `.env`.

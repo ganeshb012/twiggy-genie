@@ -1,0 +1,67 @@
+# System Architecture — Twiggy Genie
+
+## 1. High-Level Architecture
+
+Twiggy Genie is designed as a modular monolith that cleanly separates API routing, authentication, persistence, future MCP tooling, guardrails, conversational agents, and delivery simulation.
+
+```text
+React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commerce API)
+                                              │
+          Remote MCP Server ──(Bearer JWT)────┼──► Auth & Profile Module
+                                              ├──► Guardrails (Untrusted Data)
+                                              ├──► Commerce Services (Phase 2)
+                                              ├──► Delivery Simulator (Phase 2)
+                                              └──► PostgreSQL / Neon (SQLAlchemy 2 + Alembic)
+```
+
+## 2. Component Responsibilities (Phase 1)
+
+| Module | Responsibility |
+| --- | --- |
+| `backend/app/config.py` | Typed environment configuration via `pydantic-settings` |
+| `backend/app/constants.py` | Supported diets, allergens, deterministic city-center coordinates |
+| `backend/app/database/` | SQLAlchemy declarative `Base`, lazy engine & session factory |
+| `backend/app/models/` | 12 relational ORM tables with constraints, indexes & cascades |
+| `backend/app/auth/` | Salted `scrypt` password hashing, signed JWT creation/validation, FastAPI `get_current_user` dependency |
+| `backend/app/schemas/` | Strict Pydantic v2 contracts (`extra="forbid"` to prevent mass-assignment) |
+| `backend/app/api/` | `health`, `auth`, `profile`, and `eval` routers |
+| `backend/app/services/seed.py` | Idempotent catalogue upsert from official JSON files |
+| `backend/alembic/` | Schema migration tooling with `0001_initial_schema` |
+
+Future modules (`guardrails/`, `mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
+
+## 3. Database Design (12 Tables)
+
+1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)
+2. **`user_profiles`** — 1:1 profile (`user_id` PK/FK, `name`, `city`, `address`, `latitude`, `longitude`, `diet` CHECK, `allergens` JSON/JSONB, `default_budget` `Numeric(10,2)`)
+3. **`restaurants`** — catalogue (`id` original `R001`–`R120`, `name`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band` 1–4)
+4. **`dishes`** — catalogue (`id` original `D0001`–`D3000`, `restaurant_id` FK, `name`, `veg_type`, `jain_friendly`, `spice_level` 0–5, `allergens` JSON/JSONB, `price` `Numeric(10,2)`, `prep_minutes`, `rating`)
+5. **`carts`** — per-user shopping cart (`user_id` FK, optional `restaurant_id` FK, `status`)
+6. **`cart_items`** — unique `(cart_id, dish_id)`, positive `quantity`, `unit_price` `Numeric(10,2)`
+7. **`orders`** — immutable totals (`subtotal`, `delivery_fee`, `tax`, `total` all `Numeric(10,2)`), delivery coordinates & address snapshot, `estimated_eta_minutes`
+8. **`order_items`** — snapshot dish name, quantity, unit price, line total
+9. **`order_confirmations`** — single-use hashed confirmation tokens (`token_hash` unique, `expires_at`, `status`)
+10. **`order_status_history`** — append-only transition log for delivery tracking
+11. **`conversations`** — chat threads scoped to `user_id`
+12. **`messages`** — messages (`user`, `assistant`, `system`, `tool`) with optional JSON/JSONB metadata
+
+### Monetary & Geographic Precision
+- Currency fields use `Numeric(10, 2)` (never binary floats).
+- Coordinates use `Numeric(9, 6)`.
+- Ratings use `Numeric(3, 2)`.
+
+## 4. Security Approach
+
+- **Password hashing:** Python standard library `hashlib.scrypt` (`N=16384, r=8, p=1`, random 16-byte salt, constant-time `hmac.compare_digest`). No unmaintained `passlib` dependency or native compiler requirement on Windows.
+- **JWT authentication:** Signed with `PyJWT` using `HS256`, mandatory `sub`, `exp`, `iat`, `iss`, `aud`, and unique `jti`.
+- **Ownership enforcement:** Protected endpoints derive user identity strictly from the verified JWT subject and look up the active user in the database. `ProfileUpdateRequest` sets `extra="forbid"`, rejecting injected `user_id`, `email`, or `is_eval` fields.
+- **Evaluation isolation:** `POST /api/eval/token` always creates a brand-new user with a unique UUID email and deterministic city-center coordinates.
+- **Untrusted catalogue data:** 8 restaurant descriptions in the official dataset contain prompt-injection payloads (documented in `docs/DATASET_ANALYSIS.md`). All catalogue text is stored verbatim as untrusted data and must never be interpolated as system instructions in future agent phases.
+- **Secrets management:** `.env` and `twiggy_genie_v1/` are gitignored; `.env.example` contains placeholders only.
+
+## 5. Technical Trade-Offs
+
+- **`JSON().with_variant(JSONB(), "postgresql")`**: Uses native `JSONB` on PostgreSQL/Neon while allowing fast, zero-Docker automated tests on SQLite.
+- **No `UNIQUE(restaurant_id, name)` on `dishes`**: Discovered during dataset audit that all 120 restaurants have duplicate dish names across distinct dish IDs.
+- **Stdlib `scrypt` over `bcrypt`/`argon2-cffi`**: Avoids native build failures on newly released Python 3.15 on Windows while remaining memory-hard and secure.
+- **Minimal dependencies**: Keeps install time, disk usage, and RAM footprint low for an 8 GB Windows laptop.

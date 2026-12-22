@@ -1,10 +1,36 @@
+# Environment and secrets
 .env
 .env.*
 !.env.example
+
+# Python
 .venv/
 venv/
-node_modules/
 __pycache__/
+*.py[cod]
+*$py.class
 .pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Local SQLite test/dev databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Frontend
+node_modules/
 dist/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Official competition dataset (do not publish until redistribution is confirmed)
 twiggy_genie_v1/
