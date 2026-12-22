@@ -40,6 +40,11 @@ class Settings(BaseSettings):
 
     dataset_dir: str = "twiggy_genie_v1"
 
+    # Delivery ETA estimation (Haversine distance * road factor / speed + min buffer)
+    delivery_speed_kmh: float = Field(default=25.0, gt=0.0, le=120.0)
+    delivery_road_factor: float = Field(default=1.25, ge=1.0, le=3.0)
+    delivery_min_travel_minutes: int = Field(default=5, ge=0, le=60)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

@@ -15,4 +15,17 @@ This file records actual AI-assisted engineering work performed during developme
 
 ### Verification Status
 - Automated tests executed against an isolated temporary SQLite database (results recorded in Phase 1 completion report).
-- **Pending manual verification:** Live PostgreSQL / Neon connection, `alembic upgrade head`, and `python scripts/seed_db.py` once `DATABASE_URL` is configured in `.env`.
+- Live Neon PostgreSQL migration and seeding verified before Phase 2A (120 restaurants, 3,000 dishes).
+
+## Phase 2A — Restaurant Search, Menu APIs & Delivery ETA (2026-12-22)
+
+### AI-Assisted Work
+- **ETA & config:** Added `DELIVERY_SPEED_KMH`, `DELIVERY_ROAD_FACTOR`, and `DELIVERY_MIN_TRAVEL_MINUTES` to `backend/app/config.py` and `.env.example`, and implemented deterministic Haversine ETA calculation in `backend/app/services/eta.py`.
+- **Data safety guardrail:** Implemented `backend/app/guardrails/text_safety.py` to detect and strip embedded prompt-injection directives from restaurant descriptions without altering stored DB rows.
+- **Reusable catalogue services:** Implemented `backend/app/services/catalogue.py` and typed schemas in `backend/app/schemas/catalogue.py` covering user-aware dietary/allergen merging, same-dish multi-filter evaluation, availability/deliverability checks, deterministic sorting, and pagination.
+- **REST endpoints:** Implemented `GET /api/restaurants`, `GET /api/restaurants/{restaurant_id}`, and `GET /api/restaurants/{restaurant_id}/menu` in `backend/app/api/restaurants.py` and registered them in `backend/app/main.py`.
+- **Tests:** Added `backend/tests/test_restaurants_and_menu.py` (9 test functions) covering all required search, diet, allergen, spice, ETA, availability, pagination, and prompt-injection cases.
+
+### Verification Status
+- Full pytest suite (isolated temp SQLite DB): **17 passed, 0 failed, 1 warning**.
+- Non-destructive live Neon PostgreSQL smoke test: verified `restaurants=120`, `dishes=3000`, `closed=9`, search, `R007` injection sanitization, `R013` closed handling, and `R001` menu filtering.

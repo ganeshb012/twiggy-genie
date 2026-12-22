@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 1 Complete** — Project foundation, dataset audit, database models & Alembic migrations, idempotent JSON seeding, authentication, profile management, and evaluation token issuance.
+> **Current Status:** **Phase 2A Complete** — Foundation, Neon PostgreSQL catalogue (120 restaurants, 3,000 dishes), authentication, evaluation tokens, user-aware restaurant search, menu filtering, deterministic Haversine delivery ETA, and untrusted description sanitization.
 
 ## Technology Stack
 
@@ -136,12 +136,28 @@ Set-Location backend
 | `GET /api/profile` & `PATCH /api/profile` | Done |
 | `POST /api/eval/token` (isolated eval user + JWT) | Done |
 | `GET /api/health` | Done |
-| Commerce API (restaurants, dishes, cart, orders) | Planned (Phase 2) |
+| Commerce API — Restaurant search, details, menu & ETA | Done (Phase 2A) |
+| Commerce API — Cart & orders | Planned (Phase 2B) |
 | Remote MCP server | Planned (Phase 3) |
 | LangGraph Genie agent + UI + delivery simulator | Planned (Phase 4+) |
 
+## Restaurant & Menu API (Phase 2A)
+
+All endpoints require `Authorization: Bearer <token>` and automatically apply the authenticated user's profile restrictions (city default, strictest diet, merged allergen exclusions).
+
+- `GET /api/restaurants` — Search restaurants with filters: `city`, `name`, `dish_name`, `cuisine`, `diet`, `jain_friendly`, `exclude_allergens` (repeated or comma-separated), `max_price`, `min_rating`, `spice_level` / `min_spice` / `max_spice` (0–5), `max_eta`, `include_closed` (default `false`), `sort_by` (`rating`, `eta`, `name`, `price`, `price_band`), `sort_order` (`asc`/`desc`), `page`, `page_size`.
+- `GET /api/restaurants/{restaurant_id}` — Fetch single restaurant details, availability (`is_open`, `is_deliverable`, `unavailable_reason`), sanitized description, distance, and ETA.
+- `GET /api/restaurants/{restaurant_id}/menu` — Fetch restaurant menu filtered by profile restrictions and query criteria (`dish_name`, `diet`, `jain_friendly`, `exclude_allergens`, `max_price`, `min_rating`, `spice_level`/`min_spice`/`max_spice`, `max_eta`, sorting, pagination).
+
+### Delivery ETA Assumptions
+
+- `Delivery ETA = prep_minutes + travel_minutes`
+- `distance_km`: Great-circle Haversine distance between restaurant `(lat, lng)` and user delivery coordinates (falls back to deterministic city-center coordinates when unset).
+- `travel_minutes = max(DELIVERY_MIN_TRAVEL_MINUTES, ceil((distance_km * DELIVERY_ROAD_FACTOR / DELIVERY_SPEED_KMH) * 60))`
+- Defaults (configurable in `.env`): `DELIVERY_SPEED_KMH=25.0`, `DELIVERY_ROAD_FACTOR=1.25`, `DELIVERY_MIN_TRAVEL_MINUTES=5`.
+
 ## Known Limitations
 
-- PostgreSQL / Neon credentials are not yet configured in `.env`; live PostgreSQL migrations and seeding have **not** been tested against a real Postgres server yet.
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
+- Cart management, order placement, confirmation flows, MCP server, and AI agent are deferred to subsequent phases.
 - Frontend is currently a minimal scaffold pending Phase 4 UI development.

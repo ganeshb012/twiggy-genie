@@ -26,9 +26,20 @@ React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commer
 | `backend/app/schemas/` | Strict Pydantic v2 contracts (`extra="forbid"` to prevent mass-assignment) |
 | `backend/app/api/` | `health`, `auth`, `profile`, and `eval` routers |
 | `backend/app/services/seed.py` | Idempotent catalogue upsert from official JSON files |
+| `backend/app/services/eta.py` | Deterministic Haversine distance & delivery ETA estimation |
+| `backend/app/services/catalogue.py` | Reusable restaurant search, menu filtering, availability & sorting services (shared by REST, MCP, and agent layers) |
+| `backend/app/guardrails/text_safety.py` | Prompt-injection detection & sanitization for untrusted catalogue text |
+| `backend/app/api/restaurants.py` | Authenticated REST endpoints for restaurant search, details, and menus |
 | `backend/alembic/` | Schema migration tooling with `0001_initial_schema` |
 
-Future modules (`guardrails/`, `mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
+Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
+
+### Phase 2A Design Decisions
+- **Same-dish conjunction:** When multiple dish filters are supplied on `GET /api/restaurants`, filtering runs per dish so the exact same dish satisfies every active constraint simultaneously.
+- **Conservative profile merging:** User profile diet is never relaxed by query parameters (`jain > veg > eggetarian > nonveg`), and query `exclude_allergens` are unioned with profile allergens.
+- **Deliverability & availability:** Closed restaurants (`is_open=false`) are excluded from default search results and explicitly marked (`is_deliverable=false`, `unavailable_reason="closed"` or `"outside_delivery_city"`) when browsed directly.
+- **Deterministic ETA:** Configurable `DELIVERY_SPEED_KMH` (`25.0`), `DELIVERY_ROAD_FACTOR` (`1.25`), and `DELIVERY_MIN_TRAVEL_MINUTES` (`5`) produce reproducible integer ETAs with zero randomness.
+- **Untrusted text sanitization:** `sanitize_untrusted_description()` strips embedded prompt-injection directives at response time and sets `has_untrusted_description=true` without mutating the database rows.
 
 ## 3. Database Design (12 Tables)
 

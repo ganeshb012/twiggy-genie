@@ -10,12 +10,25 @@ from backend.app.schemas.auth import (
     RegisterRequest,
 )
 
+from backend.app.schemas.catalogue import (
+    DishResponse,
+    MenuResponse,
+    RestaurantDetail,
+    RestaurantListResponse,
+    RestaurantSummary,
+)
+
 __all__ = [
     "AuthResponse",
+    "DishResponse",
     "EvalTokenRequest",
     "EvalTokenResponse",
     "LoginRequest",
+    "MenuResponse",
     "ProfileResponse",
     "ProfileUpdateRequest",
     "RegisterRequest",
+    "RestaurantDetail",
+    "RestaurantListResponse",
+    "RestaurantSummary",
 ]
