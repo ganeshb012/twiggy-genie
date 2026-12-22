@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 2C Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, and versioned single-restaurant cart management with Decimal pricing and budget validation.
+> **Current Status:** **Phase 2D Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, versioned cart with Decimal pricing & budget rules, and snapshot-bound multi-stage order preview & atomic placement.
 
 ## Technology Stack
 
@@ -139,9 +139,10 @@ Set-Location backend
 | Commerce API — Restaurant search, details, menu & ETA | Done (Phase 2A) |
 | Deterministic dietary, allergen & prompt-injection guardrails | Done (Phase 2B) |
 | Commerce API — Cart management & budget validation | Done (Phase 2C) |
-| Commerce API — Order preview, confirmation & placement | Planned (Phase 2D) |
+| Commerce API — Order preview, confirmation & placement | Done (Phase 2D) |
+| Delivery simulator & tracking | Planned (Phase 2E+) |
 | Remote MCP server | Planned (Phase 3) |
-| LangGraph Genie agent + UI + delivery simulator | Planned (Phase 4+) |
+| LangGraph Genie agent + UI | Planned (Phase 4+) |
 
 ## Restaurant & Menu API (Phase 2A)
 
@@ -161,6 +162,6 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Live Neon PostgreSQL schema is at revision `0002_cart_constraints` (Phase 2C cart APIs verified end-to-end with an isolated evaluation user).
+- Live Neon PostgreSQL schema is at revision `0003_order_confirmation` (Phases 2A–2D verified end-to-end with isolated evaluation users, cleaned up afterward).
 - Order preview, single-use confirmation tokens, order placement, delivery simulator, MCP server, and AI agent are deferred to Phase 2D+.
 - Frontend is currently a minimal scaffold pending Phase 4 UI development.

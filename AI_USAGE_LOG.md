@@ -54,3 +54,16 @@ This file records actual AI-assisted engineering work performed during developme
 - **Full pytest suite (isolated temp SQLite DBs):** **76 passed, 0 failed, 2 warnings** (`27.92s`).
 - **Live Neon PostgreSQL verification (`0002_cart_constraints`):** Verified full cart lifecycle (`GET`, `POST`, `PATCH`, `DELETE item`, `DELETE clear`), `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, and `requires_budget_override_approval=True` using an isolated eval user (`c6cf6680...`), then cascaded deletion of the synthetic eval user cleanly.
 - **Limitation:** PostgreSQL concurrency stress-testing against a separate dedicated Postgres test database was not run (no second Postgres instance available locally without Docker); concurrency tests ran on isolated SQLite.
+
+## Phase 2D — Order Preview, Secure Confirmation & Placement (2026-12-23)
+
+### AI-Assisted Work
+- **Migration & model:** Extended `Order` status constraint with `PLACED` and extended `OrderConfirmation` with `cart_id`, `cart_version`, `snapshot_hash`, `stage`, `budget_approved`, `high_value_approved`, and `consumed_at` in `backend/app/models/order.py` + new migration `backend/alembic/versions/0003_order_confirmation.py` (23 chars, under `VARCHAR(32)` limit).
+- **Order service & API:** Implemented `backend/app/schemas/order.py`, `backend/app/services/order.py`, and `backend/app/api/orders.py` (`POST /api/orders/preview`, `POST /api/orders/place`) with SHA-256 hashed tokens, canonical snapshot fingerprinting, sequential budget/high-value approval stages, consistent row-lock ordering, conditional updates, and atomic checkout.
+- **Config:** Added `ORDER_CONFIRMATION_EXPIRE_MINUTES=5` to `backend/app/config.py` and `.env.example`.
+- **Tests:** Added `backend/tests/test_orders.py` covering preview safety, hashed token storage, immutable snapshots, replay/expiry/cross-user rejection, snapshot staleness on every mutation, default-budget & high-value (`> Rs 2000`) multi-stage flows, combined approval, and concurrent duplicate placement.
+
+### Final Live Verification & Deadlock Fix (2026-12-23)
+- **Lock-ordering fix:** Identified and eliminated a potential AB-BA deadlock between `preview_order()` (`Cart` → `OrderConfirmation`) and `place_order()` (`OrderConfirmation` → `Cart`). Standardized both to strict `Cart` → `OrderConfirmation` (ordered by `id` asc) → `UserProfile` after an unlocked metadata lookup.
+- **Live Neon PostgreSQL verification (`0003_order_confirmation`):** Verified all 8 checks end-to-end with 3 isolated evaluation users (preview safety, invalid/missing rejection, cross-user rejection, stale cart rejection, single `PLACED` order creation, replay rejection, `BUDGET_APPROVAL_REQUIRED`, `ADDITIONAL_CONFIRMATION_REQUIRED`, and combined 3-stage completion at Rs 2058.00), then cascade-deleted all 3 synthetic eval users cleanly.
+- **Limitation:** Separate dedicated PostgreSQL concurrency branch/test database is not available locally (no Docker), so multi-threaded concurrency stress tests ran on isolated SQLite.

@@ -35,7 +35,9 @@ React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commer
 | `backend/app/api/restaurants.py` | Authenticated REST endpoints for restaurant search, details, and menus |
 | `backend/app/services/cart.py` | Reusable versioned cart service (single-restaurant enforcement, Decimal pricing, budget rules, guardrail revalidation) |
 | `backend/app/api/cart.py` | Authenticated cart endpoints (`GET /api/cart`, `POST/PATCH/DELETE /api/cart/items`, `DELETE /api/cart`) |
-| `backend/alembic/` | Schema migrations (`0001_initial_schema`, `0002_cart_constraints`) |
+| `backend/app/services/order.py` | Order preview, canonical SHA-256 snapshot binding, single-use multi-stage confirmation, and atomic order creation |
+| `backend/app/api/orders.py` | Authenticated `POST /api/orders/preview` and `POST /api/orders/place` endpoints |
+| `backend/alembic/` | Schema migrations (`0001_initial_schema`, `0002_cart_constraints`, `0003_order_confirmation`) |
 
 Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
 
@@ -60,6 +62,17 @@ Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for 
 - **Authoritative Decimal pricing:** All prices are read from PostgreSQL `dishes.price` using `Decimal` arithmetic (`ROUND_HALF_UP`). Client-supplied prices/totals are forbidden (`extra="forbid"`). Delivery fee and tax default to `0.00` because the official dataset defines no extra charges.
 - **Budget rules:** Explicit `max_budget` is a hard cap (`422 EXPLICIT_BUDGET_EXCEEDED`) and can only be tightened (`min(existing, requested)`), never silently raised. Even if a higher `max_budget` is supplied, exceeding the user's `default_profile_budget` still sets `budget_compliant=false` and `requires_budget_override_approval=true`. Totals strictly above `Rs 2000.00` return `requires_additional_confirmation=true`.
 - **Multi-item ETA assumption:** `max(prep_minutes across cart items) + travel_minutes`.
+
+### Phase 2D Order Confirmation & Atomic Placement
+- **Backend-enforced confirmation:** Orders can never be created without presenting a valid, unexpired, single-use confirmation token (`secrets.token_urlsafe(32)`) whose SHA-256 hash is stored in `order_confirmations`. Raw tokens are never logged.
+- **Canonical snapshot binding:** Every confirmation stores a SHA-256 fingerprint (`snapshot_hash`) covering `user_id`, `cart_id`, `cart_version`, `restaurant_id`, exact items/quantities/prices, totals, delivery address/coordinates, effective diet, excluded allergens, and budgets. Any drift returns `409 CONFIRMATION_STALE`.
+- **Multi-stage approvals:**
+  1. `initial` (from `POST /api/orders/preview`).
+  2. If default profile budget is exceeded → consumes previous token, issues fresh `budget_approval` token, returns `409 BUDGET_APPROVAL_REQUIRED`.
+  3. If total strictly exceeds `Rs 2000.00` → consumes previous token, issues fresh `high_value` token, returns `409 ADDITIONAL_CONFIRMATION_REQUIRED`.
+  4. Both stages apply sequentially when both conditions hold. Explicit `max_budget` remains a hard cap and cannot be bypassed.
+- **Atomic transaction & concurrency:** Enforces one canonical lock order across **all** multi-table operations (`Cart` → `OrderConfirmation` ordered by `id` asc → `UserProfile`) to eliminate AB-BA deadlocks between concurrent `preview_order` and `place_order`. Uses conditional `UPDATE ... WHERE status = 'pending'` / `WHERE status = 'active' AND version = :v`, creates `Order(status="PLACED")`, immutable `OrderItem` snapshots, and initial `OrderStatusHistory` in one atomic commit.
+- **Third-party client consent limitation:** Backend token validation proves possession of a fresh stage-specific challenge bound to the exact snapshot, not what a human actually said. External MCP/AI clients **must** obtain explicit human approval between stages.
 
 ## 3. Database Design (12 Tables)
 
