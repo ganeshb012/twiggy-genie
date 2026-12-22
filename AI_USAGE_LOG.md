@@ -67,3 +67,19 @@ This file records actual AI-assisted engineering work performed during developme
 - **Lock-ordering fix:** Identified and eliminated a potential AB-BA deadlock between `preview_order()` (`Cart` → `OrderConfirmation`) and `place_order()` (`OrderConfirmation` → `Cart`). Standardized both to strict `Cart` → `OrderConfirmation` (ordered by `id` asc) → `UserProfile` after an unlocked metadata lookup.
 - **Live Neon PostgreSQL verification (`0003_order_confirmation`):** Verified all 8 checks end-to-end with 3 isolated evaluation users (preview safety, invalid/missing rejection, cross-user rejection, stale cart rejection, single `PLACED` order creation, replay rejection, `BUDGET_APPROVAL_REQUIRED`, `ADDITIONAL_CONFIRMATION_REQUIRED`, and combined 3-stage completion at Rs 2058.00), then cascade-deleted all 3 synthetic eval users cleanly.
 - **Limitation:** Separate dedicated PostgreSQL concurrency branch/test database is not available locally (no Docker), so multi-threaded concurrency stress tests ran on isolated SQLite.
+
+## Phase 2E — Order Lifecycle Simulator, Tracking & Cancellation (2026-12-23)
+
+### AI-Assisted Work
+- **Migration & model:** Added `status_updated_at`, `cancelled_at`, `cancellation_reason`, expanded `ck_orders_status` with all competition states (`PLACED`, `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`, `CANCELLED`), and added unique constraint `uq_order_status_history_order_to_status` via migration `0004_order_lifecycle.py` (20 chars).
+- **Lifecycle service & API:** Implemented `backend/app/services/order_lifecycle.py` (reusable by future MCP `track_order` / `cancel_order` and SSE) and added `GET /api/orders`, `GET /api/orders/{order_id}`, and `POST /api/orders/{order_id}/cancel` to `backend/app/api/orders.py`.
+- **Restart-safe simulator:** Implemented `backend/app/simulator/order_simulator.py` with configurable demo timings (`10s / 15s / 30s / 45s`), step-by-step recovery from persisted `status_updated_at`, and non-blocking FastAPI `lifespan` integration.
+- **Tests:** Added `backend/tests/test_order_lifecycle.py` using controllable timestamps (zero long sleeps) covering history, pagination, status filtering, isolation, valid/invalid transitions, simulator progression, restart recovery, cancellation policy, idempotency, and concurrent simulator instances.
+
+## Phase 2F — Final Commerce Backend Integration & Security Audit (2026-12-23)
+
+### Verification Results
+- **Live Neon PostgreSQL (`0004_order_lifecycle`):** Verified exact catalogue counts/IDs (`120` restaurants `R001`–`R120`, `9` closed; `3,000` dishes `D0001`–`D3000`). Executed all 10 live end-to-end checks with 3 synthetic evaluation users (auth/profile, search/menu/`R007` injection defense, safe add & rejections, closed restaurant `R013` blocked, preview/placement/replay rejection, simulator `PLACED→DELIVERED` & restart recovery, history/tracking/cross-user/delivered cancel block, eligible cancel & terminal protection, `PREPARING` cancel rejected). All 3 synthetic users cascade-deleted cleanly.
+- **Git secret audit:** Confirmed `.env` and `twiggy_genie_v1/` are absent from tracked files and Git history; regex scan matched only the placeholder docstring in `backend/app/config.py`.
+- **Full pytest suite:** Executed after Phase 2E/2F audit (results recorded in Phase 2F completion report).
+- **Limitation:** No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited), so multi-threaded concurrency stress tests ran on isolated SQLite.

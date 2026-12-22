@@ -37,7 +37,9 @@ React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commer
 | `backend/app/api/cart.py` | Authenticated cart endpoints (`GET /api/cart`, `POST/PATCH/DELETE /api/cart/items`, `DELETE /api/cart`) |
 | `backend/app/services/order.py` | Order preview, canonical SHA-256 snapshot binding, single-use multi-stage confirmation, and atomic order creation |
 | `backend/app/api/orders.py` | Authenticated `POST /api/orders/preview` and `POST /api/orders/place` endpoints |
-| `backend/alembic/` | Schema migrations (`0001_initial_schema`, `0002_cart_constraints`, `0003_order_confirmation`) |
+| `backend/app/services/order_lifecycle.py` | Reusable state machine, order history/tracking, atomic transitions, and cancellation policy (shared by REST, MCP `track_order`/`cancel_order`, and future SSE) |
+| `backend/app/simulator/order_simulator.py` | DB-backed, restart-safe accelerated order lifecycle simulator run via FastAPI `lifespan` + `asyncio.to_thread` |
+| `backend/alembic/` | Schema migrations (`0001_initial_schema`, `0002_cart_constraints`, `0003_order_confirmation`, `0004_order_lifecycle`) |
 
 Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
 
@@ -73,6 +75,22 @@ Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for 
   4. Both stages apply sequentially when both conditions hold. Explicit `max_budget` remains a hard cap and cannot be bypassed.
 - **Atomic transaction & concurrency:** Enforces one canonical lock order across **all** multi-table operations (`Cart` → `OrderConfirmation` ordered by `id` asc → `UserProfile`) to eliminate AB-BA deadlocks between concurrent `preview_order` and `place_order`. Uses conditional `UPDATE ... WHERE status = 'pending'` / `WHERE status = 'active' AND version = :v`, creates `Order(status="PLACED")`, immutable `OrderItem` snapshots, and initial `OrderStatusHistory` in one atomic commit.
 - **Third-party client consent limitation:** Backend token validation proves possession of a fresh stage-specific challenge bound to the exact snapshot, not what a human actually said. External MCP/AI clients **must** obtain explicit human approval between stages.
+
+### Phase 2E Order Lifecycle, Simulator & Cancellation
+- **Exact competition states:** `PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`, plus `CANCELLED`. No skipped states, no backward transitions, and both `DELIVERED` and `CANCELLED` are terminal.
+- **Cancellation policy:** Allowed in `PLACED` and `ACCEPTED` (idempotent if already `CANCELLED`). Rejected with `409 ORDER_NOT_CANCELLABLE` in `PREPARING`, `OUT_FOR_DELIVERY`, and `DELIVERED`.
+- **Restart-safe DB simulator:** Uses persisted `orders.status_updated_at` timestamps (not in-memory timers). Default accelerated demo timings (separate from calculated delivery ETA): `10s` (`PLACED→ACCEPTED`), `15s` (`ACCEPTED→PREPARING`), `30s` (`PREPARING→OUT_FOR_DELIVERY`), `45s` (`OUT_FOR_DELIVERY→DELIVERED`). Runs non-blockingly via `asyncio.to_thread` and stops gracefully on shutdown.
+- **Concurrency & duplicate prevention:** Atomic conditional `UPDATE orders WHERE id = :id AND status = :expected` plus unique constraint `uq_order_status_history_order_to_status (order_id, to_status)` prevent duplicate transitions across simultaneous simulator instances or races with cancellation.
+
+### MCP Server Readiness (Phase 3)
+All commerce logic is decoupled from HTTP routers inside reusable service modules:
+- `backend/app/services/catalogue.py` — restaurant search, details, menus
+- `backend/app/guardrails/` — deterministic diet, allergen, availability, and allowlisted `build_safe_restaurant_summary()`
+- `backend/app/services/cart.py` — versioned cart CRUD, pricing, and budget validation
+- `backend/app/services/order.py` — preview, snapshot-bound confirmation, atomic placement
+- `backend/app/services/order_lifecycle.py` — order history, tracking (`track_order`), and cancellation (`cancel_order`)
+
+Remote MCP server, SSE live tracking, LangGraph agent, and end-to-end intent evaluation are **not yet implemented** (planned for Phases 3+).
 
 ## 3. Database Design (12 Tables)
 

@@ -1,5 +1,7 @@
 """FastAPI application entry point for Twiggy Genie."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -11,6 +13,21 @@ from backend.app.api.orders import router as orders_router
 from backend.app.api.profile import router as profile_router
 from backend.app.api.restaurants import router as restaurants_router
 from backend.app.config import get_settings
+from backend.app.simulator import OrderSimulatorRunner
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    runner: OrderSimulatorRunner | None = None
+    if settings.simulator_enabled and settings.database_url:
+        runner = OrderSimulatorRunner(settings.simulator_poll_interval_seconds)
+        runner.start()
+    try:
+        yield
+    finally:
+        if runner is not None:
+            await runner.stop()
 
 
 def create_app() -> FastAPI:
@@ -19,9 +36,11 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version="0.1.0",
         description=(
-            "Phase 1 foundation API for Twiggy Genie: authentication, profiles, "
-            "evaluation token issuance, and database schema."
+            "Twiggy Genie Commerce API: authentication, profiles, evaluation tokens, "
+            "restaurant/menu search, deterministic guardrails, versioned cart, "
+            "snapshot-bound order confirmation, lifecycle simulator, and cancellation."
         ),
+        lifespan=lifespan,
     )
 
     app.add_middleware(

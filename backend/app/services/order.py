@@ -607,6 +607,7 @@ def place_order(
         user_id=fresh_profile.user_id,
         restaurant_id=cart_resp.restaurant.id,
         status="PLACED",
+        status_updated_at=now,
         subtotal=cart_resp.subtotal,
         delivery_fee=cart_resp.delivery_fee,
         tax=cart_resp.tax,

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -39,8 +40,9 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('PLACED', 'pending_confirmation', 'confirmed', 'preparing', "
-            "'out_for_delivery', 'delivered', 'cancelled')",
+            "status IN ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', "
+            "'DELIVERED', 'CANCELLED', 'pending_confirmation', 'confirmed', "
+            "'preparing', 'out_for_delivery', 'delivered', 'cancelled')",
             name="ck_orders_status",
         ),
         CheckConstraint("subtotal >= 0", name="ck_orders_subtotal_nonneg"),
@@ -82,6 +84,13 @@ class Order(Base):
     delivery_lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     delivery_lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     estimated_eta_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status_updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -214,6 +223,9 @@ class OrderStatusHistory(Base):
 
     __tablename__ = "order_status_history"
     __table_args__ = (
+        UniqueConstraint(
+            "order_id", "to_status", name="uq_order_status_history_order_to_status"
+        ),
         Index("ix_order_status_history_order_created", "order_id", "created_at"),
     )
 

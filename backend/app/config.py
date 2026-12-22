@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     # Order confirmation challenge token lifetime
     order_confirmation_expire_minutes: int = Field(default=5, ge=1, le=60)
 
+    # Order lifecycle simulator (accelerated demo timings; separate from ETA)
+    simulator_enabled: bool = True
+    simulator_poll_interval_seconds: float = Field(default=2.0, gt=0.1, le=60.0)
+    simulator_placed_to_accepted_seconds: int = Field(default=10, ge=1)
+    simulator_accepted_to_preparing_seconds: int = Field(default=15, ge=1)
+    simulator_preparing_to_out_seconds: int = Field(default=30, ge=1)
+    simulator_out_to_delivered_seconds: int = Field(default=45, ge=1)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

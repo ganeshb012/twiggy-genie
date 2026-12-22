@@ -27,6 +27,7 @@ def configure_test_env(monkeypatch: pytest.MonkeyPatch, test_jwt_secret: str) ->
     monkeypatch.setenv("JWT_ALGORITHM", "HS256")
     monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("SIMULATOR_ENABLED", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

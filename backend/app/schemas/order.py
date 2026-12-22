@@ -7,6 +7,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ConfirmationStage = Literal["initial", "budget_approval", "high_value"]
+OrderStatusType = Literal[
+    "PLACED",
+    "ACCEPTED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+    "CANCELLED",
+]
 
 
 class DeliveryAddressSnapshot(BaseModel):
@@ -73,3 +81,51 @@ class OrderResponse(BaseModel):
     delivery_address: DeliveryAddressSnapshot
     estimated_eta_minutes: int
     created_at: datetime
+
+
+class OrderRestaurantInfo(BaseModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+
+
+class OrderStatusHistoryEntry(BaseModel):
+    from_status: str | None = None
+    to_status: str
+    note: str | None = None
+    created_at: datetime
+
+
+class OrderDetailResponse(BaseModel):
+    order_id: str
+    user_id: str
+    restaurant: OrderRestaurantInfo
+    items: list[OrderItemResponse]
+    subtotal: Decimal
+    delivery_fee: Decimal
+    tax: Decimal
+    total: Decimal
+    delivery_address: DeliveryAddressSnapshot
+    estimated_eta_minutes: int
+    status: str
+    can_cancel: bool
+    status_updated_at: datetime
+    cancelled_at: datetime | None = None
+    cancellation_reason: str | None = None
+    created_at: datetime
+    status_history: list[OrderStatusHistoryEntry]
+
+
+class OrderListResponse(BaseModel):
+    items: list[OrderDetailResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class OrderCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)

@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 2D Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, versioned cart with Decimal pricing & budget rules, and snapshot-bound multi-stage order preview & atomic placement.
+> **Current Status:** **Phase 2E Complete** — Full Twiggy Commerce API complete: foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, versioned cart with Decimal pricing & budget rules, snapshot-bound multi-stage order confirmation & atomic placement, DB-backed restart-safe order lifecycle simulator, tracking, and cancellation.
 
 ## Technology Stack
 
@@ -140,7 +140,7 @@ Set-Location backend
 | Deterministic dietary, allergen & prompt-injection guardrails | Done (Phase 2B) |
 | Commerce API — Cart management & budget validation | Done (Phase 2C) |
 | Commerce API — Order preview, confirmation & placement | Done (Phase 2D) |
-| Delivery simulator & tracking | Planned (Phase 2E+) |
+| Commerce API — Order lifecycle simulator, tracking & cancellation | Done (Phase 2E) |
 | Remote MCP server | Planned (Phase 3) |
 | LangGraph Genie agent + UI | Planned (Phase 4+) |
 
@@ -159,9 +159,33 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - `travel_minutes = max(DELIVERY_MIN_TRAVEL_MINUTES, ceil((distance_km * DELIVERY_ROAD_FACTOR / DELIVERY_SPEED_KMH) * 60))`
 - Defaults (configurable in `.env`): `DELIVERY_SPEED_KMH=25.0`, `DELIVERY_ROAD_FACTOR=1.25`, `DELIVERY_MIN_TRAVEL_MINUTES=5`.
 
+## Commerce Backend Endpoint Inventory (Phases 1–2F Complete)
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Liveness check |
+| `POST` | `/api/auth/register` | Public | Register user & profile |
+| `POST` | `/api/auth/login` | Public | Authenticate & issue JWT |
+| `POST` | `/api/eval/token` | Public | Issue isolated eval user JWT (exact contract) |
+| `GET` | `/api/profile` | Bearer | Get authenticated user profile |
+| `PATCH` | `/api/profile` | Bearer | Update own profile (`extra="forbid"`) |
+| `GET` | `/api/restaurants` | Bearer | User-aware search, filters, ETA, pagination |
+| `GET` | `/api/restaurants/{restaurant_id}` | Bearer | Restaurant detail, availability, sanitized description |
+| `GET` | `/api/restaurants/{restaurant_id}/menu` | Bearer | Filtered menu with per-dish ETA |
+| `GET` | `/api/cart` | Bearer | View revalidated active cart |
+| `POST` | `/api/cart/items` | Bearer | Add/increment dish (guardrails + single-restaurant + budget) |
+| `PATCH` | `/api/cart/items/{dish_id}` | Bearer | Set absolute quantity (`1..20`) |
+| `DELETE` | `/api/cart/items/{dish_id}` | Bearer | Remove dish (even if unsafe) |
+| `DELETE` | `/api/cart` | Bearer | Clear cart |
+| `POST` | `/api/orders/preview` | Bearer | Validate cart & issue SHA-256 hashed snapshot confirmation |
+| `POST` | `/api/orders/place` | Bearer | Multi-stage approval & atomic `PLACED` order creation |
+| `GET` | `/api/orders` | Bearer | Paginated, status-filtered order history |
+| `GET` | `/api/orders/{order_id}` | Bearer | Order detail, history & cancellation eligibility |
+| `POST` | `/api/orders/{order_id}/cancel` | Bearer | Atomic cancellation (`PLACED` / `ACCEPTED` only) |
+
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Live Neon PostgreSQL schema is at revision `0003_order_confirmation` (Phases 2A–2D verified end-to-end with isolated evaluation users, cleaned up afterward).
-- Order preview, single-use confirmation tokens, order placement, delivery simulator, MCP server, and AI agent are deferred to Phase 2D+.
-- Frontend is currently a minimal scaffold pending Phase 4 UI development.
+- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (all 10 end-to-end checks verified with isolated evaluation users, cleaned up afterward).
+- No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited); multi-threaded concurrency tests ran on isolated SQLite.
+- Remote MCP server, SSE live tracking, LangGraph Genie agent, end-to-end intent evaluation, and frontend UI are deferred to Phases 3+.
