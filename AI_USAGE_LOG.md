@@ -40,3 +40,17 @@ This file records actual AI-assisted engineering work performed during developme
 
 ### Verification Status
 - Automated pytest suite executed against isolated temporary SQLite databases (results recorded in Phase 2B completion report).
+
+## Phase 2C — Cart Management & Budget Validation (2026-12-22)
+
+### AI-Assisted Work
+- **Schema & migration:** Extended `backend/app/models/cart.py` with `version`, `explicit_diet`, `extra_allergens`, `explicit_max_budget`, `budget_override_approved`, and partial unique index `uq_carts_one_active_per_user`. Added new Alembic migration `backend/alembic/versions/0002_cart_constraints.py` (revision ID shortened from `0002_cart_version_and_constraints` to fit PostgreSQL's `VARCHAR(32)` `alembic_version.version_num` limit) without modifying `0001_initial_schema.py`.
+- **Cart service & API:** Created `backend/app/schemas/cart.py`, `backend/app/services/cart.py`, and `backend/app/api/cart.py` implementing all 5 authenticated cart endpoints, single-restaurant conflict handling (`409 CART_RESTAURANT_CONFLICT`), authoritative `Decimal` pricing, explicit/default/high-value (`> Rs 2000`) budget checks, multi-item ETA, and Phase 2B guardrail revalidation.
+- **Bug fixes caught by tests:** Added `.execution_options(populate_existing=True)` in `_query_active_cart()` to avoid stale identity-map collections after commit when `expire_on_commit=False`, and added `IntegrityError` retry on concurrent `add_item_to_cart()`.
+- **Tests:** Added `backend/tests/test_cart.py` covering CRUD, versioning, isolation, concurrency, single-restaurant conflict, guardrails, pricing, budgets, `<= 2000` vs `> 2000`, profile change revalidation, multi-item ETA, and budget-bypass regression tests.
+
+### Final Verification Status (2026-12-23)
+- **Budget override hardening:** Fixed `_evaluate_budget()` and added `_resolve_effective_max_budget()` so supplying a higher `max_budget` can never silently bypass `default_profile_budget`, and an existing explicit `max_budget` can only be tightened (`min`), never raised silently.
+- **Full pytest suite (isolated temp SQLite DBs):** **76 passed, 0 failed, 2 warnings** (`27.92s`).
+- **Live Neon PostgreSQL verification (`0002_cart_constraints`):** Verified full cart lifecycle (`GET`, `POST`, `PATCH`, `DELETE item`, `DELETE clear`), `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, and `requires_budget_override_approval=True` using an isolated eval user (`c6cf6680...`), then cascaded deletion of the synthetic eval user cleanly.
+- **Limitation:** PostgreSQL concurrency stress-testing against a separate dedicated Postgres test database was not run (no second Postgres instance available locally without Docker); concurrency tests ran on isolated SQLite.

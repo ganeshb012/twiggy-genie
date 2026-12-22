@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 2B Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, and the centralized deterministic dietary, allergen, availability, and prompt-injection guardrail engine.
+> **Current Status:** **Phase 2C Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, and versioned single-restaurant cart management with Decimal pricing and budget validation.
 
 ## Technology Stack
 
@@ -138,7 +138,8 @@ Set-Location backend
 | `GET /api/health` | Done |
 | Commerce API — Restaurant search, details, menu & ETA | Done (Phase 2A) |
 | Deterministic dietary, allergen & prompt-injection guardrails | Done (Phase 2B) |
-| Commerce API — Cart & orders | Planned (Phase 2C) |
+| Commerce API — Cart management & budget validation | Done (Phase 2C) |
+| Commerce API — Order preview, confirmation & placement | Planned (Phase 2D) |
 | Remote MCP server | Planned (Phase 3) |
 | LangGraph Genie agent + UI + delivery simulator | Planned (Phase 4+) |
 
@@ -160,5 +161,6 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Cart management, order placement, confirmation flows, MCP server, and AI agent are deferred to subsequent phases.
+- Live Neon PostgreSQL schema is at revision `0002_cart_constraints` (Phase 2C cart APIs verified end-to-end with an isolated evaluation user).
+- Order preview, single-use confirmation tokens, order placement, delivery simulator, MCP server, and AI agent are deferred to Phase 2D+.
 - Frontend is currently a minimal scaffold pending Phase 4 UI development.

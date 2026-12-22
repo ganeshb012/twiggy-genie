@@ -33,7 +33,9 @@ React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commer
 | `backend/app/guardrails/engine.py` | Centralized deterministic diet, allergen, availability, and dish-selection guardrail engine |
 | `backend/app/guardrails/text_safety.py` | Defense-in-depth sanitization + allowlisted `build_safe_restaurant_summary()` (excludes raw `description`) |
 | `backend/app/api/restaurants.py` | Authenticated REST endpoints for restaurant search, details, and menus |
-| `backend/alembic/` | Schema migration tooling with `0001_initial_schema` |
+| `backend/app/services/cart.py` | Reusable versioned cart service (single-restaurant enforcement, Decimal pricing, budget rules, guardrail revalidation) |
+| `backend/app/api/cart.py` | Authenticated cart endpoints (`GET /api/cart`, `POST/PATCH/DELETE /api/cart/items`, `DELETE /api/cart`) |
+| `backend/alembic/` | Schema migrations (`0001_initial_schema`, `0002_cart_constraints`) |
 
 Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for subsequent phases.
 
@@ -50,6 +52,14 @@ Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for 
 - **Fail-closed metadata:** Missing (`None`), non-list, or unrecognized dish allergen/diet metadata fails validation rather than assuming safety. Validation is strictly catalogue-based and does not guarantee real-world kitchen cross-contact safety.
 - **Machine-readable error codes:** `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, `INVALID_ALLERGEN`, `RESTAURANT_CLOSED`, `OUTSIDE_DELIVERY_CITY`, `DISH_NOT_FOUND`, `RESTAURANT_NOT_FOUND`.
 - **Allowlisted LLM/MCP summaries:** `build_safe_restaurant_summary()` omits raw `description` entirely so even novel unseen injections cannot enter LLM prompt context.
+
+### Phase 2C Cart & Budget Design Decisions
+- **One active cart per user:** Enforced by partial unique index `uq_carts_one_active_per_user ON carts (user_id) WHERE status = 'active'` plus `IntegrityError` retry handling and row locking (`FOR UPDATE` on PostgreSQL).
+- **Cart versioning:** Every actual mutation increments `carts.version` so Phase 2D order confirmations become stale if the cart changes.
+- **Single-restaurant cart:** Adding from another restaurant returns `409 CART_RESTAURANT_CONFLICT`; items are never silently replaced unless `replace_cart=true` is explicitly provided.
+- **Authoritative Decimal pricing:** All prices are read from PostgreSQL `dishes.price` using `Decimal` arithmetic (`ROUND_HALF_UP`). Client-supplied prices/totals are forbidden (`extra="forbid"`). Delivery fee and tax default to `0.00` because the official dataset defines no extra charges.
+- **Budget rules:** Explicit `max_budget` is a hard cap (`422 EXPLICIT_BUDGET_EXCEEDED`) and can only be tightened (`min(existing, requested)`), never silently raised. Even if a higher `max_budget` is supplied, exceeding the user's `default_profile_budget` still sets `budget_compliant=false` and `requires_budget_override_approval=true`. Totals strictly above `Rs 2000.00` return `requires_additional_confirmation=true`.
+- **Multi-item ETA assumption:** `max(prep_minutes across cart items) + travel_minutes`.
 
 ## 3. Database Design (12 Tables)
 
