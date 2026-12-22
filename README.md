@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 2E Complete** — Full Twiggy Commerce API complete: foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, deterministic guardrails, versioned cart with Decimal pricing & budget rules, snapshot-bound multi-stage order confirmation & atomic placement, DB-backed restart-safe order lifecycle simulator, tracking, and cancellation.
+> **Current Status:** **Phase 3A Complete** — Full Twiggy Commerce API (Phases 1–2F) plus official MCP Python SDK (`mcp==1.30.0`) Streamable HTTP server at `/mcp` with per-request Bearer JWT auth and allowlisted `search_restaurants` & `get_menu` tools.
 
 ## Technology Stack
 
@@ -141,7 +141,8 @@ Set-Location backend
 | Commerce API — Cart management & budget validation | Done (Phase 2C) |
 | Commerce API — Order preview, confirmation & placement | Done (Phase 2D) |
 | Commerce API — Order lifecycle simulator, tracking & cancellation | Done (Phase 2E) |
-| Remote MCP server | Planned (Phase 3) |
+| Remote MCP server — Foundation, auth & catalogue tools (`/mcp`) | Done (Phase 3A) |
+| Remote MCP server — Cart, order, tracking & cancel tools | Planned (Phase 3B) |
 | LangGraph Genie agent + UI | Planned (Phase 4+) |
 
 ## Restaurant & Menu API (Phase 2A)
@@ -186,6 +187,6 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (all 10 end-to-end checks verified with isolated evaluation users, cleaned up afterward).
+- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (Phases 2A–2F & 3A MCP Streamable HTTP verified end-to-end with isolated evaluation users, cleaned up afterward).
 - No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited); multi-threaded concurrency tests ran on isolated SQLite.
 - Remote MCP server, SSE live tracking, LangGraph Genie agent, end-to-end intent evaluation, and frontend UI are deferred to Phases 3+.

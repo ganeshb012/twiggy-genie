@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.cart import router as cart_router
@@ -13,32 +14,41 @@ from backend.app.api.orders import router as orders_router
 from backend.app.api.profile import router as profile_router
 from backend.app.api.restaurants import router as restaurants_router
 from backend.app.config import get_settings
+from backend.app.database.session import get_db
+from backend.app.mcp import build_protected_mcp_asgi_app, create_mcp_server
 from backend.app.simulator import OrderSimulatorRunner
-
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    settings = get_settings()
-    runner: OrderSimulatorRunner | None = None
-    if settings.simulator_enabled and settings.database_url:
-        runner = OrderSimulatorRunner(settings.simulator_poll_interval_seconds)
-        runner.start()
-    try:
-        yield
-    finally:
-        if runner is not None:
-            await runner.stop()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    mcp_server = create_mcp_server()
+    app: FastAPI  # bound before first request
+    protected_mcp_app, _raw_mcp_app = build_protected_mcp_asgi_app(
+        mcp_server,
+        db_provider_getter=lambda: app.dependency_overrides.get(get_db, get_db),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        runner: OrderSimulatorRunner | None = None
+        async with mcp_server.session_manager.run():
+            if settings.simulator_enabled and settings.database_url:
+                runner = OrderSimulatorRunner(settings.simulator_poll_interval_seconds)
+                runner.start()
+            try:
+                yield
+            finally:
+                if runner is not None:
+                    await runner.stop()
+
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         description=(
-            "Twiggy Genie Commerce API: authentication, profiles, evaluation tokens, "
-            "restaurant/menu search, deterministic guardrails, versioned cart, "
-            "snapshot-bound order confirmation, lifecycle simulator, and cancellation."
+            "Twiggy Genie Commerce API & Remote MCP Server: authentication, profiles, "
+            "evaluation tokens, restaurant/menu search, deterministic guardrails, "
+            "versioned cart, snapshot-bound order confirmation, lifecycle simulator, "
+            "cancellation, and Streamable HTTP /mcp endpoint."
         ),
         lifespan=lifespan,
     )
@@ -48,7 +58,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "Mcp-Session-Id"],
     )
 
     app.include_router(health_router)
@@ -58,6 +68,17 @@ def create_app() -> FastAPI:
     app.include_router(restaurants_router)
     app.include_router(cart_router)
     app.include_router(orders_router)
+
+    # Mount the official MCP Streamable HTTP endpoint at exact path /mcp (no redirect, no /mcp/mcp).
+    app.router.routes.append(
+        Route(
+            "/mcp",
+            endpoint=protected_mcp_app,
+            methods=["GET", "POST", "DELETE"],
+            include_in_schema=False,
+        )
+    )
+    app.state.mcp_server = mcp_server
 
     return app
 

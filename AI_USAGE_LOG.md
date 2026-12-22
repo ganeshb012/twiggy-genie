@@ -83,3 +83,12 @@ This file records actual AI-assisted engineering work performed during developme
 - **Git secret audit:** Confirmed `.env` and `twiggy_genie_v1/` are absent from tracked files and Git history; regex scan matched only the placeholder docstring in `backend/app/config.py`.
 - **Full pytest suite:** Executed after Phase 2E/2F audit (results recorded in Phase 2F completion report).
 - **Limitation:** No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited), so multi-threaded concurrency stress tests ran on isolated SQLite.
+
+## Phase 3A — Remote MCP Server Foundation, Auth & Catalogue Tools (2026-12-23)
+
+### AI-Assisted Work
+- **SDK selection:** Selected and pinned official MCP Python SDK `mcp==1.30.0` (prebuilt wheels, zero downgrades on Python 3.15.3 / Pydantic 2.14.4 / Starlette 1.11.2).
+- **MCP package:** Implemented `backend/app/mcp/auth.py` (request-scoped `ContextVar` Bearer JWT ASGI middleware), `backend/app/mcp/schemas.py` (allowlisted Pydantic output models omitting raw descriptions), and `backend/app/mcp/server.py` (Streamable HTTP `FastMCP` server registering exact `search_restaurants` and `get_menu` tools with `TransportSecuritySettings` host/origin allowlists).
+- **FastAPI integration:** Mounted at exact `/mcp` route (no redirect, no `/mcp/mcp`) with `mcp_server.session_manager.run()` alongside `OrderSimulatorRunner` inside FastAPI `lifespan`.
+- **Protocol tests:** Added `backend/tests/test_mcp_phase3a.py` using the official MCP client SDK (`streamable_http_client` + `ClientSession`) verifying auth rejection, initialize, tool discovery, schema safety, profile enforcement, `R007` injection suppression, `R001` menu lookup, `R013` closed status, `R999` error handling, and concurrent two-user isolation.
+- **Live HTTP verification (`mcp==1.30.0` + Neon PostgreSQL):** Verified all 9 checks over genuine Streamable HTTP using the official MCP Python client SDK (`trust_env=False` on loopback, temporary `uvicorn` on `127.0.0.1:8001` because port `8000` was already bound). All 2 synthetic eval users were cascade-deleted afterward.

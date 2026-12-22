@@ -56,6 +56,18 @@ class Settings(BaseSettings):
     simulator_preparing_to_out_seconds: int = Field(default=30, ge=1)
     simulator_out_to_delivered_seconds: int = Field(default=45, ge=1)
 
+    # Remote MCP Streamable HTTP transport security allowlists
+    mcp_allowed_hosts: str = "localhost,localhost:*,127.0.0.1,127.0.0.1:*,testserver"
+    mcp_allowed_origins: str = "http://localhost:*,http://127.0.0.1:*,http://testserver"
+
+    @property
+    def mcp_allowed_host_list(self) -> list[str]:
+        return [h.strip() for h in self.mcp_allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def mcp_allowed_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.mcp_allowed_origins.split(",") if o.strip()]
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
