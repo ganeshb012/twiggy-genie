@@ -13,7 +13,13 @@ import math
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
-from backend.app.constants import SUPPORTED_ALLERGENS
+from backend.app.guardrails.engine import (
+    resolve_effective_allergens,
+    resolve_effective_diet,
+    validate_allergen_compatibility,
+    validate_diet_compatibility,
+    validate_restaurant_availability,
+)
 from backend.app.guardrails.text_safety import sanitize_untrusted_description
 from backend.app.models.catalogue import Dish, Restaurant
 from backend.app.models.user import UserProfile
@@ -33,14 +39,6 @@ from backend.app.services.eta import (
     haversine_km,
     resolve_user_coordinates,
 )
-
-# Restrictiveness rank: higher number = stricter dietary restriction.
-_DIET_STRICTNESS: dict[str, int] = {
-    "nonveg": 0,
-    "eggetarian": 1,
-    "veg": 2,
-    "jain": 3,
-}
 
 
 @dataclass(frozen=True)
@@ -71,33 +69,6 @@ class RestaurantSearchParams:
     page_size: int = 20
 
 
-def resolve_effective_diet(profile_diet: str, requested_diet: str | None) -> str:
-    """Return the strictest diet between the user profile and the query filter."""
-    if not requested_diet:
-        return profile_diet
-    p_rank = _DIET_STRICTNESS.get(profile_diet, 2)
-    r_rank = _DIET_STRICTNESS.get(requested_diet, 0)
-    return profile_diet if p_rank >= r_rank else requested_diet
-
-
-def resolve_effective_allergens(
-    profile_allergens: list[str] | None,
-    requested_allergens: tuple[str, ...],
-) -> list[str]:
-    """Return the sorted union of profile allergens and query allergen exclusions."""
-    merged: set[str] = set()
-    for item in list(profile_allergens or []) + list(requested_allergens):
-        normalized = item.strip().lower()
-        if normalized:
-            if normalized not in SUPPORTED_ALLERGENS:
-                raise ValueError(
-                    f"Unsupported allergen '{item}'. "
-                    f"Supported: {', '.join(SUPPORTED_ALLERGENS)}"
-                )
-            merged.add(normalized)
-    return sorted(merged)
-
-
 def dish_matches_filters(
     dish: Dish,
     *,
@@ -107,28 +78,21 @@ def dish_matches_filters(
     travel_minutes: int,
     apply_min_rating: bool = False,
 ) -> bool:
-    """Check whether a single dish simultaneously satisfies ALL active constraints."""
-    # Dietary restriction
-    if effective_diet == "jain":
-        if dish.veg_type != "veg" or not dish.jain_friendly:
-            return False
-    elif effective_diet == "veg":
-        if dish.veg_type != "veg":
-            return False
-    elif effective_diet == "eggetarian":
-        if dish.veg_type not in ("veg", "egg"):
-            return False
+    """Check whether a single dish simultaneously satisfies ALL active constraints.
 
-    if filters.jain_friendly is True and not dish.jain_friendly:
-        return False
-    if filters.jain_friendly is False and dish.jain_friendly:
+    Dietary and allergen checks delegate directly to the centralized guardrail engine.
+    """
+    diet_check = validate_diet_compatibility(
+        dish,
+        effective_diet,
+        jain_friendly_required=filters.jain_friendly,
+    )
+    if not diet_check.allowed:
         return False
 
-    # Allergen exclusion
-    if excluded_allergens:
-        dish_allergens = {str(a).strip().lower() for a in (dish.allergens or [])}
-        if dish_allergens & excluded_allergens:
-            return False
+    allergen_check = validate_allergen_compatibility(dish, excluded_allergens)
+    if not allergen_check.allowed:
+        return False
 
     # Dish name substring match
     if filters.dish_name:
@@ -179,11 +143,12 @@ def _compute_deliverability(
     restaurant: Restaurant, user_city: str
 ) -> tuple[bool, str | None]:
     same_city = restaurant.city.strip().lower() == user_city.strip().lower()
-    if restaurant.is_open and same_city:
+    avail = validate_restaurant_availability(restaurant, user_city)
+    if avail.allowed:
         return True, None
     if not restaurant.is_open and not same_city:
         return False, "closed_and_outside_delivery_city"
-    if not restaurant.is_open:
+    if avail.error_code == "RESTAURANT_CLOSED":
         return False, "closed"
     return False, "outside_delivery_city"
 

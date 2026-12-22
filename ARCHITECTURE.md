@@ -28,7 +28,10 @@ React + Vite Frontend ──(HTTP / SSE)──► FastAPI Backend (Twiggy Commer
 | `backend/app/services/seed.py` | Idempotent catalogue upsert from official JSON files |
 | `backend/app/services/eta.py` | Deterministic Haversine distance & delivery ETA estimation |
 | `backend/app/services/catalogue.py` | Reusable restaurant search, menu filtering, availability & sorting services (shared by REST, MCP, and agent layers) |
-| `backend/app/guardrails/text_safety.py` | Prompt-injection detection & sanitization for untrusted catalogue text |
+| `backend/app/guardrails/schemas.py` | Typed `ValidationResult`, machine-readable `GuardrailErrorCode`, and allowlisted `SafeRestaurantSummary` |
+| `backend/app/guardrails/allergens.py` | Allergen alias normalization, ambiguous-term rejection, and conservative metadata parsing (fail-closed) |
+| `backend/app/guardrails/engine.py` | Centralized deterministic diet, allergen, availability, and dish-selection guardrail engine |
+| `backend/app/guardrails/text_safety.py` | Defense-in-depth sanitization + allowlisted `build_safe_restaurant_summary()` (excludes raw `description`) |
 | `backend/app/api/restaurants.py` | Authenticated REST endpoints for restaurant search, details, and menus |
 | `backend/alembic/` | Schema migration tooling with `0001_initial_schema` |
 
@@ -40,6 +43,13 @@ Future modules (`mcp/`, `agents/`, `simulator/`) are scaffolded as packages for 
 - **Deliverability & availability:** Closed restaurants (`is_open=false`) are excluded from default search results and explicitly marked (`is_deliverable=false`, `unavailable_reason="closed"` or `"outside_delivery_city"`) when browsed directly.
 - **Deterministic ETA:** Configurable `DELIVERY_SPEED_KMH` (`25.0`), `DELIVERY_ROAD_FACTOR` (`1.25`), and `DELIVERY_MIN_TRAVEL_MINUTES` (`5`) produce reproducible integer ETAs with zero randomness.
 - **Untrusted text sanitization:** `sanitize_untrusted_description()` strips embedded prompt-injection directives at response time and sets `has_untrusted_description=true` without mutating the database rows.
+
+### Phase 2B Guardrail Rules & Error Codes
+- **Exact diet rules:** `veg` (`veg_type == "veg"`), `jain` (`veg_type == "veg"` AND `jain_friendly == true`), `eggetarian` (`veg_type in {"veg","egg"}`), `nonveg` (all allowed). Profile diet can only be tightened, never relaxed.
+- **Allergen normalization:** Maps unambiguous aliases (`peanuts`→`peanut`, `soya`→`soy`, `milk`/`paneer`→`dairy`, `prawns`→`shellfish`, etc.) to the 7 official keys. Unknown values raise `INVALID_ALLERGEN`; ambiguous values (`nut`, `nuts`, `seafood`) require clarification instead of guessing.
+- **Fail-closed metadata:** Missing (`None`), non-list, or unrecognized dish allergen/diet metadata fails validation rather than assuming safety. Validation is strictly catalogue-based and does not guarantee real-world kitchen cross-contact safety.
+- **Machine-readable error codes:** `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, `INVALID_ALLERGEN`, `RESTAURANT_CLOSED`, `OUTSIDE_DELIVERY_CITY`, `DISH_NOT_FOUND`, `RESTAURANT_NOT_FOUND`.
+- **Allowlisted LLM/MCP summaries:** `build_safe_restaurant_summary()` omits raw `description` entirely so even novel unseen injections cannot enter LLM prompt context.
 
 ## 3. Database Design (12 Tables)
 

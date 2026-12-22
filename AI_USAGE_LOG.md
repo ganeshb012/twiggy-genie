@@ -29,3 +29,14 @@ This file records actual AI-assisted engineering work performed during developme
 ### Verification Status
 - Full pytest suite (isolated temp SQLite DB): **17 passed, 0 failed, 1 warning**.
 - Non-destructive live Neon PostgreSQL smoke test: verified `restaurants=120`, `dishes=3000`, `closed=9`, search, `R007` injection sanitization, `R013` closed handling, and `R001` menu filtering.
+
+## Phase 2B — Deterministic Dietary & Allergen Guardrail Engine (2026-12-22)
+
+### AI-Assisted Work
+- **Centralized guardrails package:** Added `backend/app/guardrails/schemas.py`, `allergens.py`, and `engine.py` implementing deterministic diet compatibility (`veg`, `jain`, `eggetarian`, `nonveg`), allergen alias normalization, ambiguous-term rejection, fail-closed metadata handling, restaurant availability checks, and full dish-for-user validation with machine-readable error codes.
+- **Prompt-injection defense:** Enhanced `backend/app/guardrails/text_safety.py` with broader unseen-injection patterns and added allowlisted `build_safe_restaurant_summary()` that intentionally excludes raw `description` text for future MCP/LLM outputs.
+- **Catalogue refactor:** Refactored `backend/app/services/catalogue.py` to delegate dietary, allergen, and availability validation directly to `backend/app/guardrails` with zero duplicated logic.
+- **Tests:** Added `backend/tests/test_guardrails.py` testing all diets, all 7 official allergens, aliases, unknown/ambiguous allergens, conservative metadata failure, closed/out-of-city/missing IDs, all 8 known injected descriptions, and unseen injection payloads.
+
+### Verification Status
+- Automated pytest suite executed against isolated temporary SQLite databases (results recorded in Phase 2B completion report).

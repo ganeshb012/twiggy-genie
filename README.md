@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 2A Complete** — Foundation, Neon PostgreSQL catalogue (120 restaurants, 3,000 dishes), authentication, evaluation tokens, user-aware restaurant search, menu filtering, deterministic Haversine delivery ETA, and untrusted description sanitization.
+> **Current Status:** **Phase 2B Complete** — Foundation, Neon PostgreSQL catalogue, authentication, evaluation tokens, restaurant/menu search with Haversine ETA, and the centralized deterministic dietary, allergen, availability, and prompt-injection guardrail engine.
 
 ## Technology Stack
 
@@ -137,7 +137,8 @@ Set-Location backend
 | `POST /api/eval/token` (isolated eval user + JWT) | Done |
 | `GET /api/health` | Done |
 | Commerce API — Restaurant search, details, menu & ETA | Done (Phase 2A) |
-| Commerce API — Cart & orders | Planned (Phase 2B) |
+| Deterministic dietary, allergen & prompt-injection guardrails | Done (Phase 2B) |
+| Commerce API — Cart & orders | Planned (Phase 2C) |
 | Remote MCP server | Planned (Phase 3) |
 | LangGraph Genie agent + UI + delivery simulator | Planned (Phase 4+) |
 
