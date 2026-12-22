@@ -1,0 +1,75 @@
+"""Pydantic schemas for order preview, confirmation stages, and order placement."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ConfirmationStage = Literal["initial", "budget_approval", "high_value"]
+
+
+class DeliveryAddressSnapshot(BaseModel):
+    city: str
+    address: str
+    latitude: Decimal
+    longitude: Decimal
+
+
+class OrderPreviewItem(BaseModel):
+    dish_id: str
+    dish_name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderPreviewResponse(BaseModel):
+    confirmation_id: str
+    confirmation_stage: ConfirmationStage = "initial"
+    cart_id: str
+    cart_version: int
+    restaurant_id: str
+    restaurant_name: str
+    items: list[OrderPreviewItem]
+    subtotal: Decimal
+    delivery_fee: Decimal
+    tax: Decimal
+    total: Decimal
+    estimated_eta_minutes: int
+    delivery_address: DeliveryAddressSnapshot
+    expires_at: datetime
+    requires_budget_approval: bool
+    requires_additional_confirmation: bool
+    budget_message: str | None = None
+
+
+class OrderPlaceRequest(BaseModel):
+    """Exact contract for POST /api/orders/place (forbids client-supplied totals/user IDs)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: str = Field(..., min_length=16, max_length=256)
+
+
+class OrderItemResponse(BaseModel):
+    dish_id: str
+    dish_name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderResponse(BaseModel):
+    order_id: str
+    status: str
+    user_id: str
+    restaurant_id: str
+    items: list[OrderItemResponse]
+    subtotal: Decimal
+    delivery_fee: Decimal
+    tax: Decimal
+    total: Decimal
+    delivery_address: DeliveryAddressSnapshot
+    estimated_eta_minutes: int
+    created_at: datetime

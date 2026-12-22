@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -38,7 +39,7 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending_confirmation', 'confirmed', 'preparing', "
+            "status IN ('PLACED', 'pending_confirmation', 'confirmed', 'preparing', "
             "'out_for_delivery', 'delivered', 'cancelled')",
             name="ck_orders_status",
         ),
@@ -67,9 +68,7 @@ class Order(Base):
         nullable=False,
         index=True,
     )
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="pending_confirmation"
-    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PLACED")
     subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     delivery_fee: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), nullable=False, default=Decimal("0.00")
@@ -139,7 +138,7 @@ class OrderItem(Base):
 
 
 class OrderConfirmation(Base):
-    """Explicit single-use confirmation challenge token for safe order placement."""
+    """Single-use, snapshot-bound confirmation challenge token for order placement."""
 
     __tablename__ = "order_confirmations"
     __table_args__ = (
@@ -148,9 +147,17 @@ class OrderConfirmation(Base):
             name="ck_order_confirmations_status",
         ),
         CheckConstraint(
+            "stage IN ('initial', 'budget_approval', 'high_value')",
+            name="ck_order_confirmations_stage",
+        ),
+        CheckConstraint(
+            "cart_version >= 1", name="ck_order_confirmations_cart_version_pos"
+        ),
+        CheckConstraint(
             "total_amount >= 0", name="ck_order_confirmations_total_nonneg"
         ),
         Index("ix_order_confirmations_user_status", "user_id", "status"),
+        Index("ix_order_confirmations_cart_status", "cart_id", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
@@ -160,6 +167,13 @@ class OrderConfirmation(Base):
         nullable=False,
         index=True,
     )
+    cart_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("carts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    cart_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     order_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("orders.id", ondelete="CASCADE"),
@@ -169,12 +183,23 @@ class OrderConfirmation(Base):
     token_hash: Mapped[str] = mapped_column(
         String(128), nullable=False, unique=True, index=True
     )
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    stage: Mapped[str] = mapped_column(String(32), nullable=False, default="initial")
+    budget_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    high_value_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
     confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
