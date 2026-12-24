@@ -303,3 +303,15 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - Cross-user conversation & cart isolation verified (`404` on other user's conversation, empty cart for user B).
   - Dual approval preview verified on live catalogue: `total=Rs 2142.00` → `budget_approval=True`, `high_value=True`.
 - **Backend is ready for frontend implementation (Phase 5).**
+
+## Phase 5A Status — Frontend Foundation, Authentication & Responsive Layout
+
+- Implemented modular React 19 + TypeScript + Vite + Tailwind CSS v4 + `lucide-react` frontend in `frontend/` using a warm white/ivory, charcoal, and muted forest-green/sage editorial design system.
+- Exact API alignment verified against `backend/app/schemas/auth.py` and `conversation.py` (`AuthResponse.profile`, `latitude`/`longitude`, required `city` on register, `PATCH /api/profile`, `POST/GET /api/conversations`).
+- **Pages & Layout:**
+  - `/login` and `/register` (`AuthLayout`, inline validation, accessible labels, session-expiry banner, real backend integration).
+  - `/` and `/conversations/:conversationId` (`AppShell` 3-column desktop workspace with left navigation/conversations sidebar, spacious central workspace showing active safeguards or persisted messages, and right cart panel reserved for Phase 5C; collapsible drawers on tablet/mobile).
+  - `/profile` (personal details, delivery city/address/coordinates, diet selector, allergen exclusions, default budget wired to `GET/PATCH /api/profile`).
+- **Build & Type Check:** `npx tsc --noEmit` passed (0 errors); `npm run build` succeeded in `5.04s` (`dist/assets/index-*.js` `313.81 kB` / `97.49 kB` gzip, `dist/assets/index-*.css` `22.54 kB` / `5.13 kB` gzip).
+- **Live Integration Verification:** Verified `GET /api/health`, CORS preflight (`http://127.0.0.1:5173`), `POST /api/auth/register` (`201`), `POST /api/auth/login` (`200`), invalid token `401`, `GET/PATCH /api/profile` (`200`), `POST /api/conversations` (`201`), and `GET /api/conversations/{id}` (`200`) against live Neon PostgreSQL; synthetic test user deleted afterward.
+- **Note / Limitation:** Phase 5A intentionally stops before streaming chat (Phase 5B) and live cart/order tracking UI (Phase 5C). Automated visual browser screenshots across `1440px`/`1024px`/`390px` were not captured in this session (no headless browser tool available in this session).

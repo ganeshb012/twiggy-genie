@@ -192,3 +192,15 @@ This file records actual AI-assisted engineering work performed during developme
 ### Phase 4E — Final Genie AI Backend Integration & Frontend Readiness
 - **Contract documentation:** Added `docs/FRONTEND_API_CONTRACT.md` derived directly from actual FastAPI, SSE, guardrail, and MCP implementations.
 - **Verification:** Full pytest suite **`136 passed, 1 warning, 0 failed in 76.15s`**. Live Neon + Gemini + Streamable HTTP MCP verification confirmed all 11 MCP tools, `R007` prompt-injection omission, SSE search latency (`first_delta=15.493s`, `total=19.273s`), cross-user isolation, and `Rs 2142.00` dual `budget_approval=True` + `high_value=True` preview. Synthetic eval users cleaned up.
+
+## Phase 5A — Frontend Foundation, Authentication & Responsive Layout (2026-12-25)
+
+### AI-Assisted Work
+- **Contract verification:** Inspected `backend/app/schemas/auth.py` and `conversation.py` and caught a doc mismatch in `docs/FRONTEND_API_CONTRACT.md` (`AuthResponse.profile` vs `user`, `latitude`/`longitude` vs `lat`/`lng`, required `city` on register); updated `docs/FRONTEND_API_CONTRACT.md` to match the backend.
+- **Dependencies:** Installed `lucide-react` and `react-router-dom` in `frontend/`.
+- **Design system & modular architecture:** Implemented warm white/ivory + charcoal + muted forest-green/sage design tokens in `frontend/src/index.css`, `src/types/api.ts`, `src/lib/apiClient.ts`, `src/context/AuthContext.tsx`, `src/components/ui/*`, `src/components/auth/*`, `src/layouts/AppShell.tsx`, `src/pages/{LoginPage,RegisterPage,WorkspacePage,ProfilePage}.tsx`, `src/App.tsx`, `src/vite-env.d.ts`, `index.html`, and `.env.example` / `.env`.
+- **Verification:**
+  - `npx tsc --noEmit` passed with 0 errors.
+  - `npm run build` succeeded in `5.04s` (`dist/assets/index-*.js` `313.81 kB` / `97.49 kB` gzip, `dist/assets/index-*.css` `22.54 kB` / `5.13 kB` gzip).
+  - Live API smoke test against Neon PostgreSQL + Vite dev server passed (`HEALTH 200`, `VITE_INDEX 200`, `CORS_PREFLIGHT 200`, `REGISTER 201`, `LOGIN 200`, `INVALID_TOKEN 401`, `GET_PROFILE 200`, `PATCH_PROFILE 200`, `CREATE_CONV 201`, `LIST_CONV 200`, `GET_CONV 200`); synthetic user deleted afterward.
+- **Limitations:** No headless browser tool was available in this session to capture `1440px`/`1024px`/`390px` screenshots automatically. Phase 5B (streaming chat) and Phase 5C (live cart & order tracking UI) are not yet implemented.

@@ -21,8 +21,8 @@ Derived directly from the verified backend implementation (Phases 1–4E, live N
 | Method | Path | Auth | Request Body | Response |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/health` | Public | — | `{"status": "ok", ...}` |
-| `POST` | `/api/auth/register` | Public | `{name, email, password, city?, address?, lat?, lng?, diet?, allergens?, default_budget?}` | `201`: `{access_token, token_type, user}` |
-| `POST` | `/api/auth/login` | Public | `{email, password}` | `200`: `{access_token, token_type, user}` |
+| `POST` | `/api/auth/register` | Public | `{name, email, password, city, address?, latitude?, longitude?, diet?, allergens?, default_budget?}` | `201`: `{access_token, token_type, profile}` |
+| `POST` | `/api/auth/login` | Public | `{email, password}` | `200`: `{access_token, token_type, profile}` |
 | `POST` | `/api/eval/token` | Public | `{"diet": "veg", "allergens": ["peanut"], "city": "Pune", "budget": 500}` | `200`: `{"token": "..."}` |
 | `GET` | `/api/profile` | Bearer | — | `200`: `{user_id, name, email, city, address, latitude, longitude, diet, allergens, default_budget, is_eval}` |
 | `PATCH` | `/api/profile` | Bearer | Partial profile fields (`extra="forbid"`) | `200`: updated profile |

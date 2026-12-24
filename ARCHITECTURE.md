@@ -141,7 +141,14 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Stable event IDs & reconnect recovery:** Uses `id: <order_id>:<history_id>` and strictly scoped `Last-Event-ID` parsing (`parse_last_event_id`) to resume without duplicates or cross-order leakage.
 - **DB connection hygiene:** Opens and closes a short-lived SQLAlchemy session per poll cycle (never holds a connection across `asyncio.sleep`). Closes cleanly on `DELIVERED`, `CANCELLED`, max duration, or client disconnect.
 
-React/Vite frontend UI and the 40-intent automated evaluation suite are **not yet implemented**.
+### Phase 5A Frontend Foundation (`frontend/`)
+- **Stack:** React 19, TypeScript (strict), Vite 6, Tailwind CSS v4 (`@theme` warm ivory/forest design tokens), `react-router-dom`, and `lucide-react`.
+- **API & Auth Layer:**
+  - `src/types/api.ts` — exact TypeScript contracts derived from `backend/app/schemas/auth.py`, `conversation.py`, and `constants.py`.
+  - `src/lib/apiClient.ts` — typed `fetch` wrapper using `VITE_API_BASE_URL` (relative `/api` proxy fallback), attaching `Authorization: Bearer <token>`, parsing FastAPI `detail` strings and Pydantic validation arrays, and invoking a global `401` session-expiry handler.
+  - `src/context/AuthContext.tsx` — session hydration via `GET /api/profile`, `login`, `register`, `logout`, `refreshProfile`, and `updateProfile`.
+- **UI & Responsive Shell:** `src/components/ui/` (reusable `BrandMark`, `Button`, `Input`, `Select`, `Alert`, `EmptyState`, `Skeleton`), `src/components/auth/` (`AuthLayout`, `ProtectedRoute`), `src/layouts/AppShell.tsx` (3-column desktop workspace with collapsible mobile/tablet navigation and cart drawers), and pages (`LoginPage`, `RegisterPage`, `WorkspacePage`, `ProfilePage`).
+- **Scope Boundary:** Streaming SSE chat (Phase 5B) and live cart/order tracking UI (Phase 5C) are intentionally not implemented yet.
 
 ## 3. Database Design (12 Tables)
 
