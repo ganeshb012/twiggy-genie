@@ -100,7 +100,14 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 
 - **Verification:** All 11 MCP tools over Streamable HTTP (`/mcp`) were verified via automated official MCP Python SDK tests (**95 passed, 0 failed**) and manually via **MCP Inspector v2.20.0** against live Neon PostgreSQL.
 
-SSE live tracking, LangGraph Genie agent, frontend UI, and end-to-end intent evaluation are **not yet implemented** (planned for Phase 4+).
+### Phase 4A LangGraph Agent Foundation & Authenticated MCP Client
+- `backend/app/agents/state.py` — Typed `GenieAgentState` (`TypedDict`, request-scoped only; `bearer_token` never logged or persisted).
+- `backend/app/agents/llm.py` — Configurable, provider-agnostic LLM adapter supporting `gemini`, `openai`, `anthropic`, `groq`, and `openrouter` via lazy imports. Validates `LLM_PROVIDER`, `LLM_MODEL`, and `LLM_API_KEY` without exposing secret values or silently using paid providers.
+- `backend/app/agents/mcp_client.py` — `AuthenticatedMCPClient` using the official MCP Python SDK (`mcp==1.30.0`) over Streamable HTTP to `/mcp`, forwarding the caller's Bearer JWT per request and discovering all 11 tools and schemas. Never accesses commerce services directly.
+- `backend/app/agents/graph.py` — Modular `StateGraph` (`check_llm_config` → `discover_mcp_tools` → `run_read_only_smoke`). Autonomous order placement is disabled in Phase 4A.
+- **Live Gemini verification (`langchain-google-genai==4.6.1`, `gemini-3.5-flash-lite`):** Verified NLU, genuine function calling (`search_restaurants`, `get_menu`), authenticated MCP execution over Streamable HTTP against Neon PostgreSQL, grounded responses, and error handling (`GoogleInvalidRequestError`, `GoogleModelNotFoundError`). No JWTs or credentials are ever sent to the LLM.
+
+Full conversational agent loop, SSE live streaming, frontend UI, and end-to-end intent evaluation are **not yet implemented** (planned for Phase 4B+).
 
 ## 3. Database Design (12 Tables)
 

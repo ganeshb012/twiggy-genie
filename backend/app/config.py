@@ -68,6 +68,15 @@ class Settings(BaseSettings):
     def mcp_allowed_origin_list(self) -> list[str]:
         return [o.strip() for o in self.mcp_allowed_origins.split(",") if o.strip()]
 
+    # Phase 4A: Agent MCP client & configurable LLM provider adapter
+    mcp_server_url: str = "http://127.0.0.1:8000/mcp"
+    llm_provider: str = ""
+    llm_model: str = ""
+    llm_api_key: str = ""
+    llm_base_url: str = ""
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    llm_timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

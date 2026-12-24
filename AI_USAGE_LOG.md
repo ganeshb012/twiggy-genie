@@ -127,3 +127,19 @@ This file records actual AI-assisted engineering work performed during developme
   9. Individual item removal (`remove_from_cart`) succeeded.
   10. `clear_cart` succeeded.
   11. Automated pytest suite: **95 passed, 0 failed**.
+
+## Phase 4A — LangGraph Agent Foundation, LLM Adapter & MCP Client (2026-12-24)
+
+### AI-Assisted Work
+- **Env check:** Verified no LLM provider or API key is configured in `.env` (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, and provider-specific keys are all `UNSET`). No paid provider SDK was installed silently.
+- **Dependencies:** Installed `langgraph==1.3.6` and `langchain-core==1.9.6` (prebuilt `cp315-win_amd64` wheels, zero downgrades) and pinned them in `backend/requirements.txt`.
+- **Agent modules:** Created `backend/app/agents/llm.py`, `mcp_client.py`, `state.py`, `graph.py`, and updated `__init__.py` implementing the configurable LLM adapter, stateless per-request Bearer JWT Streamable HTTP MCP client, typed `GenieAgentState`, and read-only LangGraph smoke-test graph.
+- **Config:** Added `MCP_SERVER_URL`, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_TEMPERATURE`, and `LLM_TIMEOUT_SECONDS` to `backend/app/config.py` and `.env.example`.
+- **Tests:** Added `backend/tests/test_agent_phase4a.py` testing LLM config validation & secret redaction, real Streamable HTTP 11-tool discovery, concurrent two-user isolation, invalid/empty tokens, and unreachable MCP endpoint handling.
+
+### Live Gemini Verification (2026-12-24)
+- **Provider package:** Installed and pinned `langchain-google-genai==4.6.1` (`google-genai==3.12.0`).
+- **Config verification:** Confirmed `.env` loads `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, `api_key_configured=True`, `MCP_SERVER_URL=http://127.0.0.1:8000/mcp` without printing secrets; confirmed `.env` is ignored by Git (`.gitignore:2:.env`) and untracked.
+- **Live connectivity & NLU:** Verified `gemini-3.5-flash-lite` parses synthetic food intent accurately.
+- **Genuine function calling + MCP grounding:** Verified Gemini generated `search_restaurants` (`total=2`, `applied_diet=veg`, `excluded=['peanut']`) and `get_menu` (`R001`, 5 dishes), executed both via `AuthenticatedMCPClient` over Streamable HTTP against Neon PostgreSQL, and generated grounded answers citing real restaurant/dish IDs and prices.
+- **Error handling:** Confirmed invalid key raises `GoogleInvalidRequestError` and unavailable model raises `GoogleModelNotFoundError`. Synthetic eval user cascade-deleted afterward.

@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 3D Complete** — Full Twiggy Commerce API (Phases 1–2F) plus complete Remote MCP Server (`mcp==1.30.0`, Streamable HTTP at `/mcp`) with all **8 mandatory** tools + **3 supplementary** cart-editing tools.
+> **Current Status:** **Phase 4A Complete & Live-Verified** — Commerce API (Phases 1–2F), Remote MCP Server with all 11 tools (Phases 3A–3D, manually verified with MCP Inspector v2.20.0), and LangGraph agent foundation (`langgraph==1.3.6`, `langchain-core==1.9.6`, `langchain-google-genai==4.6.1`) live-verified with **Gemini (`gemini-3.5-flash-lite`)** function calling through the authenticated Streamable HTTP MCP client.
 
 ## Technology Stack
 
@@ -145,7 +145,8 @@ Set-Location backend
 | Remote MCP server — Cart & secure order tools (`add_to_cart`, `view_cart`, `preview_order`, `place_order`) | Done (Phase 3B) |
 | Remote MCP server — Tracking & cancellation tools (`track_order`, `cancel_order`) | Done (Phase 3C) |
 | Remote MCP server — Supplementary cart tools & final audit | Done (Phase 3D) |
-| LangGraph Genie agent + UI | Planned (Phase 4+) |
+| LangGraph agent foundation, LLM adapter & MCP client | Done (Phase 4A — live-verified with Gemini) |
+| Full conversational agent, SSE streaming & frontend UI | Planned (Phase 4B+) |
 
 ## Remote MCP Server (`/mcp`, `mcp==1.30.0`)
 
