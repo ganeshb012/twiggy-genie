@@ -24,10 +24,12 @@ from backend.app.services.seed import seed_catalogue
 DATASET_DIR = Path(__file__).resolve().parents[2] / "twiggy_genie_v1"
 EXPECTED_TOOLS = [
     "add_to_cart",
+    "cancel_order",
     "get_menu",
     "place_order",
     "preview_order",
     "search_restaurants",
+    "track_order",
     "view_cart",
 ]
 

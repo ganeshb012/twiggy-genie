@@ -200,3 +200,47 @@ class MCPPlaceOrderOutput(BaseModel):
     expires_at: str | None = None
     total: Decimal | None = None
     requires_additional_confirmation: bool = False
+
+
+class MCPOrderRestaurantInfo(BaseModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+
+
+class MCPOrderStatusHistoryEntry(BaseModel):
+    from_status: str | None = None
+    to_status: str
+    note: str | None = None
+    created_at: datetime
+
+
+class MCPOrderDetailOutput(BaseModel):
+    order_id: str
+    user_id: str
+    restaurant: MCPOrderRestaurantInfo
+    items: list[MCPOrderItem]
+    subtotal: Decimal
+    delivery_fee: Decimal
+    tax: Decimal
+    total: Decimal
+    delivery_address: MCPDeliveryAddress
+    estimated_eta_minutes: int
+    status: str
+    can_cancel: bool
+    status_updated_at: datetime
+    cancelled_at: datetime | None = None
+    cancellation_reason: str | None = None
+    created_at: datetime
+    status_history: list[MCPOrderStatusHistoryEntry]
+
+
+class MCPCancelOrderOutput(BaseModel):
+    order_id: str
+    status: str
+    cancelled: bool
+    message: str
+    cancelled_at: datetime | None = None
+    cancellation_reason: str | None = None
+    order: MCPOrderDetailOutput

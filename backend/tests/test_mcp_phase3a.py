@@ -136,10 +136,12 @@ def test_mcp_initialize_discover_and_catalogue_tools(
                         names = sorted(t.name for t in tools_resp.tools)
                         assert names == [
                             "add_to_cart",
+                            "cancel_order",
                             "get_menu",
                             "place_order",
                             "preview_order",
                             "search_restaurants",
+                            "track_order",
                             "view_cart",
                         ]
 

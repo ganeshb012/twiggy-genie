@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 3B Complete** — Full Twiggy Commerce API (Phases 1–2F) plus official MCP Python SDK (`mcp==1.30.0`) Streamable HTTP server at `/mcp` with 6 authenticated tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`.
+> **Current Status:** **Phase 3C Complete** — Full Twiggy Commerce API (Phases 1–2F) plus complete Remote MCP Server (`mcp==1.30.0`, Streamable HTTP at `/mcp`) with all **8** mandatory Bearer-authenticated tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
 ## Technology Stack
 
@@ -143,7 +143,7 @@ Set-Location backend
 | Commerce API — Order lifecycle simulator, tracking & cancellation | Done (Phase 2E) |
 | Remote MCP server — Foundation, auth & catalogue tools (`/mcp`) | Done (Phase 3A) |
 | Remote MCP server — Cart & secure order tools (`add_to_cart`, `view_cart`, `preview_order`, `place_order`) | Done (Phase 3B) |
-| Remote MCP server — Tracking & cancellation tools (`track_order`, `cancel_order`) | Planned (Phase 3C) |
+| Remote MCP server — Tracking & cancellation tools (`track_order`, `cancel_order`) | Done (Phase 3C) |
 | LangGraph Genie agent + UI | Planned (Phase 4+) |
 
 ## Restaurant & Menu API (Phase 2A)

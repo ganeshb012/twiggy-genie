@@ -1,12 +1,14 @@
 """Official MCP Python SDK (v1.30.0) Streamable HTTP server for Twiggy Genie.
 
-Phase 3A + 3B exposes the six tools:
+Phase 3A–3C exposes all eight mandatory tools:
 - ``search_restaurants``
 - ``get_menu``
 - ``add_to_cart``
 - ``view_cart``
 - ``preview_order``
 - ``place_order``
+- ``track_order``
+- ``cancel_order``
 
 Mounted at the exact endpoint ``/mcp`` with per-request Bearer JWT authentication
 and allowlisted structured outputs (never forwarding raw restaurant descriptions).
@@ -39,6 +41,7 @@ from backend.app.mcp.auth import (
     get_current_mcp_user_id,
 )
 from backend.app.mcp.schemas import (
+    MCPCancelOrderOutput,
     MCPCartBudgetStatus,
     MCPCartItem,
     MCPCartOutput,
@@ -47,8 +50,11 @@ from backend.app.mcp.schemas import (
     MCPDeliveryAddress,
     MCPDishItem,
     MCPMenuOutput,
+    MCPOrderDetailOutput,
     MCPOrderItem,
     MCPOrderPreviewOutput,
+    MCPOrderRestaurantInfo,
+    MCPOrderStatusHistoryEntry,
     MCPPlacedOrder,
     MCPPlaceOrderOutput,
     MCPRestaurantItem,
@@ -72,6 +78,10 @@ from backend.app.services.order import (
     OrderServiceError,
     place_order as place_order_service,
     preview_order as preview_order_service,
+)
+from backend.app.services.order_lifecycle import (
+    cancel_order as cancel_order_service,
+    get_order_detail,
 )
 
 
@@ -568,6 +578,98 @@ def create_mcp_server() -> FastMCP:
                 estimated_eta_minutes=placed.estimated_eta_minutes,
                 created_at=placed.created_at,
             ),
+        )
+
+    def _to_mcp_order_detail(detail) -> MCPOrderDetailOutput:
+        return MCPOrderDetailOutput(
+            order_id=detail.order_id,
+            user_id=detail.user_id,
+            restaurant=MCPOrderRestaurantInfo(**detail.restaurant.model_dump()),
+            items=[MCPOrderItem(**i.model_dump()) for i in detail.items],
+            subtotal=detail.subtotal,
+            delivery_fee=detail.delivery_fee,
+            tax=detail.tax,
+            total=detail.total,
+            delivery_address=MCPDeliveryAddress(**detail.delivery_address.model_dump()),
+            estimated_eta_minutes=detail.estimated_eta_minutes,
+            status=detail.status,
+            can_cancel=detail.can_cancel,
+            status_updated_at=detail.status_updated_at,
+            cancelled_at=detail.cancelled_at,
+            cancellation_reason=detail.cancellation_reason,
+            created_at=detail.created_at,
+            status_history=[
+                MCPOrderStatusHistoryEntry(**h.model_dump())
+                for h in detail.status_history
+            ],
+        )
+
+    @mcp.tool(
+        name="track_order",
+        description=(
+            "Track a persisted order belonging to the authenticated user by exact "
+            "order_id. Returns current status (PLACED, ACCEPTED, PREPARING, "
+            "OUT_FOR_DELIVERY, DELIVERED, CANCELLED), ordered items, ETA, "
+            "persisted status history, and cancellation eligibility."
+        ),
+    )
+    def track_order(order_id: str) -> MCPOrderDetailOutput:
+        oid = order_id.strip()
+        if not oid:
+            raise ToolError("ORDER_NOT_FOUND: order_id is required.")
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                detail = get_order_detail(db, profile.user_id, oid)
+        except OrderServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to track order.") from exc
+
+        return _to_mcp_order_detail(detail)
+
+    @mcp.tool(
+        name="cancel_order",
+        description=(
+            "Cancel an order belonging to the authenticated user. Cancellation is "
+            "allowed ONLY in PLACED or ACCEPTED status (idempotent if already "
+            "CANCELLED). Rejected in PREPARING, OUT_FOR_DELIVERY, or DELIVERED."
+        ),
+    )
+    def cancel_order(order_id: str, reason: str | None = None) -> MCPCancelOrderOutput:
+        oid = order_id.strip()
+        if not oid:
+            raise ToolError("ORDER_NOT_FOUND: order_id is required.")
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                detail = cancel_order_service(
+                    db,
+                    profile.user_id,
+                    oid,
+                    reason=reason,
+                )
+        except OrderServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to cancel order.") from exc
+
+        return MCPCancelOrderOutput(
+            order_id=detail.order_id,
+            status=detail.status,
+            cancelled=detail.status == "CANCELLED",
+            message=(
+                f"Order '{detail.order_id}' is cancelled."
+                if detail.status == "CANCELLED"
+                else f"Order '{detail.order_id}' status is {detail.status}."
+            ),
+            cancelled_at=detail.cancelled_at,
+            cancellation_reason=detail.cancellation_reason,
+            order=_to_mcp_order_detail(detail),
         )
 
     return mcp
