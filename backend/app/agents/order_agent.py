@@ -96,7 +96,8 @@ def _build_order_agent_graph(
     mcp_client: AuthenticatedMCPClient,
     llm: Any,
     tool_schemas: list[dict[str, Any]],
-    confirmation_store: PendingConfirmationStore,
+    confirmation_store: Any,
+    memory: Any | None = None,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
 ):
@@ -154,6 +155,22 @@ def _build_order_agent_graph(
                 continue
 
             enforced_args = enforce_budget_on_tool_args(name, raw_args, explicit_budget)
+            # Carry retained allergen exclusions & max_spice without relaxing caller args.
+            if memory is not None:
+                if memory.exclude_allergens and name in {"search_restaurants", "get_menu", "add_to_cart"}:
+                    existing_ex = list(enforced_args.get("exclude_allergens") or [])
+                    merged_ex = sorted({*existing_ex, *memory.exclude_allergens})
+                    enforced_args["exclude_allergens"] = merged_ex
+                if memory.diet and name in {"search_restaurants", "get_menu", "add_to_cart"}:
+                    if not enforced_args.get("diet") or memory.diet == "jain":
+                        enforced_args["diet"] = memory.diet
+                if memory.max_spice is not None and name in {"search_restaurants", "get_menu"}:
+                    cur_ms = enforced_args.get("max_spice")
+                    enforced_args["max_spice"] = (
+                        min(int(cur_ms), int(memory.max_spice))
+                        if cur_ms is not None
+                        else int(memory.max_spice)
+                    )
 
             if name in MUTATING_CART_TOOLS:
                 await confirmation_store.clear(user_id, conversation_id)
@@ -231,6 +248,11 @@ def _build_order_agent_graph(
                 preview_resp = format_preview_prompt(safe_preview)
                 break
 
+            if memory is not None:
+                from backend.app.agents.memory import update_memory_from_tool_result
+
+                update_memory_from_tool_result(memory, name, result)
+
             trace.append({"tool": name, "args": enforced_args, "ok": True})
             tool_messages.append(
                 ToolMessage(
@@ -279,34 +301,127 @@ def _build_order_agent_graph(
     return graph.compile()
 
 
+async def _maybe_call(store: Any, method: str, *args: Any, **kwargs: Any) -> Any:
+    fn = getattr(store, method, None)
+    if callable(fn):
+        return await fn(*args, **kwargs)
+    return None
+
+
+def _persist_turn(
+    db_session_factory: Any | None,
+    *,
+    user_id: str,
+    conversation_id: str,
+    assistant_text: str,
+    tool_trace: list[dict[str, Any]] | None = None,
+    status: str = "ok",
+    error: str | None = None,
+) -> None:
+    if db_session_factory is None:
+        return
+    from backend.app.services.conversation import append_message
+
+    with db_session_factory() as db:
+        append_message(
+            db,
+            user_id,
+            conversation_id,
+            "assistant",
+            assistant_text,
+            metadata={
+                "status": status,
+                "tool_trace": list(tool_trace or []),
+                "error": error,
+            },
+        )
+
+
 async def run_order_agent_turn(
     user_message: str,
     *,
     user_id: str,
     conversation_id: str,
     bearer_token: str,
-    confirmation_store: PendingConfirmationStore,
+    confirmation_store: Any | None = None,
     mcp_client: AuthenticatedMCPClient | None = None,
     llm: Any | None = None,
     prior_messages: list[BaseMessage] | None = None,
+    db_session_factory: Any | None = None,
+    persist_conversation: bool = False,
+    history_max_messages: int = 20,
+    history_max_chars: int = 8000,
     max_iterations: int = 6,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
 ) -> OrderAgentTurnResult:
-    """Execute one Phase 4B2 turn with deterministic server-side confirmation control."""
+    """Execute one Phase 4B2/4C1 turn with deterministic server-side confirmation control."""
     client = mcp_client or AuthenticatedMCPClient()
+    if confirmation_store is None:
+        from backend.app.agents.db_confirmation_store import build_default_confirmation_store
+
+        confirmation_store = build_default_confirmation_store()
+    active_db_factory = db_session_factory if persist_conversation else None
+    if persist_conversation and active_db_factory is None:
+        from backend.app.database.session import get_session_factory
+
+        active_db_factory = get_session_factory()
+
+    # Load bounded chronological history from DB when persistence is enabled.
+    effective_prior = prior_messages
+    if active_db_factory is not None:
+        from backend.app.services.conversation import append_message, load_bounded_history
+
+        with active_db_factory() as db:
+            if effective_prior is None:
+                effective_prior = load_bounded_history(
+                    db,
+                    user_id,
+                    conversation_id,
+                    max_messages=history_max_messages,
+                    max_chars=history_max_chars,
+                )
+            append_message(db, user_id, conversation_id, "user", user_message)
+
+    def _finish(result: OrderAgentTurnResult) -> OrderAgentTurnResult:
+        _persist_turn(
+            active_db_factory,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            assistant_text=result.response_text,
+            tool_trace=result.tool_trace,
+            status=result.status,
+            error=result.error,
+        )
+        return result
+
     pending = await confirmation_store.get(user_id, conversation_id)
 
-    # Reject duplicate approval attempts while a claimed confirmation is in flight.
-    if pending is None and await confirmation_store.is_in_flight(user_id, conversation_id):
-        if classify_confirmation_reply(user_message) == "approve":
-            return OrderAgentTurnResult(
-                response_text=(
-                    "Your order confirmation is already being processed. "
-                    "Please wait a moment instead of confirming again."
-                ),
-                status="error",
-                error="CONFIRMATION_IN_PROGRESS",
+    # Reject duplicate approval attempts while a claimed confirmation is in flight or uncertain.
+    if pending is None:
+        in_flight = bool(await _maybe_call(confirmation_store, "is_in_flight", user_id, conversation_id))
+        uncertain = bool(await _maybe_call(confirmation_store, "is_uncertain", user_id, conversation_id))
+        if (in_flight or uncertain) and classify_confirmation_reply(user_message) == "approve":
+            if uncertain:
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=(
+                            "Your previous order placement was interrupted and its status is uncertain. "
+                            "Please check your order history before placing or retrying any order."
+                        ),
+                        status="error",
+                        error="CONFIRMATION_UNCERTAIN",
+                    )
+                )
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text=(
+                        "Your order confirmation is already being processed. "
+                        "Please wait a moment instead of confirming again."
+                    ),
+                    status="error",
+                    error="CONFIRMATION_IN_PROGRESS",
+                )
             )
 
     # ---- DETERMINISTIC CONFIRMATION GATE (runs BEFORE invoking the LLM) ----
@@ -314,34 +429,62 @@ async def run_order_agent_turn(
         now = datetime.now(timezone.utc)
         if _parse_dt(pending.expires_at) <= now:
             await confirmation_store.clear(user_id, conversation_id)
-            return OrderAgentTurnResult(
-                response_text=(
-                    "Your previous order confirmation has expired. "
-                    "Please ask to preview your order again."
-                ),
-                status="error",
-                error="CONFIRMATION_EXPIRED",
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text=(
+                        "Your previous order confirmation has expired. "
+                        "Please ask to preview your order again."
+                    ),
+                    status="error",
+                    error="CONFIRMATION_EXPIRED",
+                )
             )
 
         decision = classify_confirmation_reply(user_message)
         if decision == "reject":
             await confirmation_store.clear(user_id, conversation_id)
-            return OrderAgentTurnResult(
-                response_text="Okay, I have cancelled this checkout. No order was placed.",
-                status="cancelled_checkout",
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text="Okay, I have cancelled this checkout. No order was placed.",
+                    status="cancelled_checkout",
+                )
             )
         if decision == "approve":
             claimed, reason = await confirmation_store.claim(user_id, conversation_id, now=now)
             if claimed is None:
+                if reason == "in_flight":
+                    return _finish(
+                        OrderAgentTurnResult(
+                            response_text=(
+                                "Your order confirmation is already being processed. "
+                                "Please wait a moment instead of confirming again."
+                            ),
+                            status="error",
+                            error="CONFIRMATION_IN_PROGRESS",
+                        )
+                    )
+                if reason == "uncertain":
+                    return _finish(
+                        OrderAgentTurnResult(
+                            response_text=(
+                                "Your previous order placement was interrupted and its status is uncertain. "
+                                "Please check your order history before retrying."
+                            ),
+                            status="error",
+                            error="CONFIRMATION_UNCERTAIN",
+                        )
+                    )
                 msg = (
                     "Your order confirmation has expired. Please request a fresh preview."
                     if reason == "expired"
                     else "No active confirmation is pending. Please request an order preview first."
                 )
-                return OrderAgentTurnResult(
-                    response_text=msg,
-                    status="error",
-                    error="CONFIRMATION_EXPIRED" if reason == "expired" else "CONFIRMATION_MISSING",
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=msg,
+                        status="error",
+                        error="CONFIRMATION_EXPIRED" if reason == "expired" else "CONFIRMATION_MISSING",
+                    )
                 )
 
             trace: list[dict[str, Any]] = []
@@ -355,26 +498,57 @@ async def run_order_agent_turn(
                     timeout=mcp_timeout_seconds,
                 )
             except asyncio.TimeoutError:
+                await _maybe_call(confirmation_store, "mark_uncertain", user_id, conversation_id)
                 trace.append({"tool": "place_order", "args": {}, "ok": False, "error": "MCP_TIMEOUT"})
-                return OrderAgentTurnResult(
-                    response_text="Order placement timed out. Please check your order history before retrying.",
-                    status="error",
-                    tool_trace=trace,
-                    error="MCP_TIMEOUT",
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=(
+                            "Order placement timed out and its status is uncertain. "
+                            "Do NOT retry blindly — please check your order history first."
+                        ),
+                        status="error",
+                        tool_trace=trace,
+                        error="MCP_TIMEOUT",
+                    )
                 )
             except MCPClientError as exc:
+                await _maybe_call(
+                    confirmation_store,
+                    "mark_cancelled_from_in_flight",
+                    user_id,
+                    conversation_id,
+                )
                 trace.append({"tool": "place_order", "args": {}, "ok": False, "error": str(exc)})
-                return OrderAgentTurnResult(
-                    response_text=(
-                        f"Could not place the order: {exc} "
-                        "Please request a fresh order preview if you'd like to continue."
-                    ),
-                    status="error",
-                    tool_trace=trace,
-                    error=str(exc),
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=(
+                            f"Could not place the order: {exc} "
+                            "Please request a fresh order preview if you'd like to continue."
+                        ),
+                        status="error",
+                        tool_trace=trace,
+                        error=str(exc),
+                    )
+                )
+            except Exception as exc:
+                # Unexpected failure during placement -> mark uncertain; never auto-retry!
+                await _maybe_call(confirmation_store, "mark_uncertain", user_id, conversation_id)
+                trace.append(
+                    {"tool": "place_order", "args": {}, "ok": False, "error": type(exc).__name__}
+                )
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=(
+                            "Order placement was interrupted and its status is uncertain. "
+                            "Please check your order history before retrying."
+                        ),
+                        status="error",
+                        tool_trace=trace,
+                        error="ORDER_STATUS_UNCERTAIN",
+                    )
                 )
             finally:
-                await confirmation_store.release_in_flight(user_id, conversation_id)
+                await _maybe_call(confirmation_store, "release_in_flight", user_id, conversation_id)
 
             # Intermediate approval stage -> store fresh stage token server-side & stop!
             if not placed.get("order_placed", False):
@@ -399,6 +573,13 @@ async def run_order_agent_turn(
                             preview_summary=_strip_secrets(placed),
                         )
                     )
+                else:
+                    await _maybe_call(
+                        confirmation_store,
+                        "mark_cancelled_from_in_flight",
+                        user_id,
+                        conversation_id,
+                    )
                 trace.append(
                     {
                         "tool": "place_order",
@@ -408,34 +589,73 @@ async def run_order_agent_turn(
                         "error": placed.get("error_code"),
                     }
                 )
-                return OrderAgentTurnResult(
-                    response_text=format_stage_prompt(placed),
-                    status="awaiting_confirmation",
-                    tool_trace=trace,
-                    awaiting_confirmation=True,
-                    confirmation_stage=next_stage,
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=format_stage_prompt(placed),
+                        status="awaiting_confirmation",
+                        tool_trace=trace,
+                        awaiting_confirmation=True,
+                        confirmation_stage=next_stage,
+                    )
                 )
 
             # Order placed atomically!
             order_data = _strip_secrets(placed.get("order") or {})
+            await _maybe_call(
+                confirmation_store,
+                "mark_consumed",
+                user_id,
+                conversation_id,
+                order_data.get("order_id"),
+            )
             trace.append({"tool": "place_order", "args": {}, "ok": True, "order_id": order_data.get("order_id")})
-            return OrderAgentTurnResult(
-                response_text=format_placed_order(order_data),
-                status="order_placed",
-                tool_trace=trace,
-                order=order_data,
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text=format_placed_order(order_data),
+                    status="order_placed",
+                    tool_trace=trace,
+                    order=order_data,
+                )
             )
 
         # Ambiguous reply while pending -> do NOT place order; ask concise clarification.
-        return OrderAgentTurnResult(
-            response_text=(
-                "You have a pending order confirmation. Please reply **Confirm** to proceed "
-                "or **Cancel** to stop. (No order has been placed yet.)"
-            ),
-            status="awaiting_confirmation",
-            awaiting_confirmation=True,
-            confirmation_stage=pending.stage,
+        return _finish(
+            OrderAgentTurnResult(
+                response_text=(
+                    "You have a pending order confirmation. Please reply **Confirm** to proceed "
+                    "or **Cancel** to stop. (No order has been placed yet.)"
+                ),
+                status="awaiting_confirmation",
+                awaiting_confirmation=True,
+                confirmation_stage=pending.stage,
+            )
         )
+
+    # ---- LOAD STRUCTURED CONVERSATION MEMORY & PREFERENCES (PHASE 4C2) ----
+    from backend.app.agents.memory import (
+        ConversationMemory,
+        build_memory_context_block,
+        load_conversation_memory,
+        save_conversation_memory,
+        update_memory_from_user_message,
+    )
+    from backend.app.services.preferences import (
+        build_repeat_order_context,
+        build_user_preference_summary,
+    )
+
+    conv_memory = ConversationMemory()
+    pref_summary: dict[str, Any] | None = None
+    repeat_ctx: dict[str, Any] | None = None
+    if active_db_factory is not None:
+        with active_db_factory() as db:
+            conv_memory = load_conversation_memory(db, user_id, conversation_id)
+            pref_summary = build_user_preference_summary(db, user_id)
+            hints = update_memory_from_user_message(conv_memory, user_message)
+            if hints.get("repeat_last_order"):
+                repeat_ctx = build_repeat_order_context(db, user_id)
+    else:
+        hints = update_memory_from_user_message(conv_memory, user_message)
 
     # ---- NORMAL LANGGRAPH TURN (LLM NEVER RECEIVES place_order!) ----
     discovered = await client.discover_tools(bearer_token)
@@ -457,14 +677,24 @@ async def run_order_agent_turn(
         llm=model,
         tool_schemas=tool_schemas,
         confirmation_store=confirmation_store,
+        memory=conv_memory,
         llm_timeout_seconds=llm_timeout_seconds,
         mcp_timeout_seconds=mcp_timeout_seconds,
     )
 
-    explicit_budget = extract_explicit_budget(user_message)
-    initial_messages: list[BaseMessage] = [SystemMessage(content=GENIE_SYSTEM_PROMPT)]
-    if prior_messages:
-        initial_messages.extend(prior_messages)
+    explicit_budget = conv_memory.explicit_budget
+    memory_block = build_memory_context_block(
+        conv_memory,
+        hints,
+        preference_summary=pref_summary,
+        repeat_order_context=repeat_ctx,
+    )
+    initial_messages: list[BaseMessage] = [
+        SystemMessage(content=GENIE_SYSTEM_PROMPT),
+        SystemMessage(content=memory_block),
+    ]
+    if effective_prior:
+        initial_messages.extend(effective_prior)
     initial_messages.append(HumanMessage(content=user_message))
 
     final_state = await graph.ainvoke(
@@ -483,28 +713,36 @@ async def run_order_agent_turn(
         }
     )
 
+    if active_db_factory is not None:
+        with active_db_factory() as db:
+            save_conversation_memory(db, user_id, conversation_id, conv_memory)
+
     out_messages = list(final_state.get("messages") or [])
     awaiting = bool(final_state.get("awaiting_confirmation"))
     if awaiting and final_state.get("preview_response"):
-        return OrderAgentTurnResult(
-            response_text=str(final_state["preview_response"]),
-            status="awaiting_confirmation",
-            tool_trace=list(final_state.get("tool_trace") or []),
-            iterations=int(final_state.get("iteration_count") or 0),
-            enforced_budget=explicit_budget,
-            awaiting_confirmation=True,
-            confirmation_stage="initial",
-            messages=out_messages,
+        return _finish(
+            OrderAgentTurnResult(
+                response_text=str(final_state["preview_response"]),
+                status="awaiting_confirmation",
+                tool_trace=list(final_state.get("tool_trace") or []),
+                iterations=int(final_state.get("iteration_count") or 0),
+                enforced_budget=explicit_budget,
+                awaiting_confirmation=True,
+                confirmation_stage="initial",
+                messages=out_messages,
+            )
         )
 
     last_ai = next((m for m in reversed(out_messages) if isinstance(m, AIMessage)), None)
     text = _extract_text(last_ai.content) if last_ai is not None else ""
-    return OrderAgentTurnResult(
-        response_text=text,
-        status="error" if final_state.get("error") else "ok",
-        tool_trace=list(final_state.get("tool_trace") or []),
-        iterations=int(final_state.get("iteration_count") or 0),
-        enforced_budget=explicit_budget,
-        error=final_state.get("error"),
-        messages=out_messages,
+    return _finish(
+        OrderAgentTurnResult(
+            response_text=text,
+            status="error" if final_state.get("error") else "ok",
+            tool_trace=list(final_state.get("tool_trace") or []),
+            iterations=int(final_state.get("iteration_count") or 0),
+            enforced_budget=explicit_budget,
+            error=final_state.get("error"),
+            messages=out_messages,
+        )
     )

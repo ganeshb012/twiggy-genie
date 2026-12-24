@@ -6,6 +6,24 @@ from backend.app.agents.confirmation import (
     PendingConfirmationStore,
     classify_confirmation_reply,
 )
+from backend.app.agents.crypto import (
+    ConfirmationCryptoError,
+    decrypt_confirmation_token,
+    encrypt_confirmation_token,
+    hash_confirmation_token,
+)
+from backend.app.agents.db_confirmation_store import (
+    DatabasePendingConfirmationStore,
+    build_default_confirmation_store,
+)
+from backend.app.agents.memory import (
+    ConversationMemory,
+    build_memory_context_block,
+    load_conversation_memory,
+    save_conversation_memory,
+    update_memory_from_tool_result,
+    update_memory_from_user_message,
+)
 from backend.app.agents.constraints import (
     ALLOWED_PHASE_4B1_TOOLS,
     ALLOWED_PHASE_4B2_LLM_TOOLS,
@@ -55,6 +73,18 @@ __all__ = [
     "OrderAgentTurnResult",
     "PendingConfirmation",
     "PendingConfirmationStore",
+    "DatabasePendingConfirmationStore",
+    "build_default_confirmation_store",
+    "ConversationMemory",
+    "load_conversation_memory",
+    "save_conversation_memory",
+    "update_memory_from_user_message",
+    "update_memory_from_tool_result",
+    "build_memory_context_block",
+    "ConfirmationCryptoError",
+    "encrypt_confirmation_token",
+    "decrypt_confirmation_token",
+    "hash_confirmation_token",
     "READ_ONLY_TOOLS",
     "SUPPORTED_LLM_PROVIDERS",
     "build_chat_model",

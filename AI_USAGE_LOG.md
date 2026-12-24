@@ -159,3 +159,22 @@ This file records actual AI-assisted engineering work performed during developme
   2. `anyio` `BaseExceptionGroup` wrapping `MCPClientError` inside `AuthenticatedMCPClient` (`mcp_client.py`) — fixed with `_unwrap_mcp_client_error()` so genuine MCP error codes (e.g., `CONFIRMATION_STALE`) propagate cleanly.
 - **Automated tests:** Added `backend/tests/test_agent_phase4b2.py` (18 tests). Full pytest suite: **125 passed, 1 warning, 0 failed** (`55.89s`).
 - **Live Gemini 3.5 Flash-Lite + Neon PostgreSQL verification:** Verified full flow (`add_to_cart` → `preview_order` stopping the turn → `haan confirm karo` invoking `place_order` → `track_order` → `cancel_order`) with synthetic eval user cleanup.
+
+### Phase 4C1 — Database-Backed Conversation & Secure Confirmation Persistence
+- **Migration `0005_conv_confirm`:** Added `messages.sequence_num` (backfilled deterministically + `uq_messages_conversation_seq`) and `pending_agent_confirmations` table. Verified `upgrade head` → `downgrade 0004_order_lifecycle` → `upgrade head` on an isolated temporary SQLite database.
+- **Encryption & durable store:** Added `backend/app/agents/crypto.py` (Fernet with separate `CONFIRMATION_ENCRYPTION_KEY`) and `backend/app/agents/db_confirmation_store.py` (atomic conditional `UPDATE`, SHA-256 `token_hash`, `in_flight` → `uncertain` restart recovery, zero auto-retry).
+- **Conversation APIs & integration:** Added `backend/app/schemas/conversation.py`, `backend/app/services/conversation.py` (secret/JWT redaction + bounded chronological history), and `backend/app/api/conversations.py` (`POST`, `GET`, `GET /{id}`), wired into `backend/app/main.py` and `backend/app/agents/order_agent.py`.
+- **Tests & final live verification:**
+  - Wired `build_default_confirmation_store()` as default runtime store in `order_agent.py` and added startup `reconcile_interrupted()` in `main.py` lifespan.
+  - Fresh uninterrupted pytest run: **129 passed, 1 warning, 0 failed in 75.90s**.
+  - Live Neon PostgreSQL (`0005_conv_confirm`) + Gemini 3.5 Flash-Lite restart verification passed end-to-end: conversation CRUD/pagination/isolation, `add_to_cart` (`R047`/`D1163`) → `preview_order`, Fernet encryption at rest, full `uvicorn` restart survival, post-restart `"haan confirm karo"` placing exactly 1 order (`PLACED` → `ACCEPTED` via live simulator), replay rejection, expired/rejected/uncertain recovery with zero auto-retry, and cleanup of synthetic eval users.
+
+### Phase 4C2 — Multi-Turn Intelligence & Personalized Preference Memory
+- **Memory & preference modules:** Added `backend/app/agents/memory.py` (structured snapshots in `messages` with `role='system'`, multilingual ordinals/quantities/budget/spice/repeat-order extraction) and `backend/app/services/preferences.py` (read-only `build_user_preference_summary` and `build_repeat_order_context`, using exact `OrderItem.dish_name_snapshot`).
+- **Bugs caught and fixed:**
+  1. `extract_explicit_budget()` missed `"raise my budget to 750"` during explicit budget raises — added fallback extraction scoped strictly to `_BUDGET_RELAX_RE`.
+  2. `OrderItem` column name mismatch (`dish_name` → `dish_name_snapshot`) fixed in `preferences.py` and test.
+  3. `GET /api/conversations/{id}` returned internal `role='system'` memory snapshots — filtered `Message.role != "system"` in `services/conversation.py` list counts and message retrieval.
+- **Final verification (Phase 4C1 + 4C2):**
+  - Uninterrupted full pytest suite: **133 passed, 1 warning, 0 failed in 59.13s**.
+  - Live Gemini 3.5 Flash-Lite + Neon PostgreSQL + backend restart verification passed: `search_restaurants` (budget `500.0`, `dairy`-free) → `get_menu` (`D1154` Peanut Chikki) → `"Add the second one"` (`add_to_cart`) → `"Make it two"` (`update_cart_item`) → backend restart survival (budget `500.0`, `['dairy']`) → internal `role='system'` snapshots hidden from API (`roles=['assistant', 'user']`) → cross-user `404` isolation → `preview_order` → `confirm order` (`order_placed`) → preference isolation (`A=1, B=0`) → repeat order stopped at `preview_order`. Synthetic eval users cleaned up.

@@ -8,6 +8,7 @@ from starlette.routing import Route
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.cart import router as cart_router
+from backend.app.api.conversations import router as conversations_router
 from backend.app.api.eval import router as eval_router
 from backend.app.api.health import router as health_router
 from backend.app.api.orders import router as orders_router
@@ -32,6 +33,16 @@ def create_app() -> FastAPI:
     async def lifespan(_app: FastAPI):
         runner: OrderSimulatorRunner | None = None
         async with mcp_server.session_manager.run():
+            if settings.database_url and settings.confirmation_encryption_key:
+                try:
+                    from backend.app.agents.db_confirmation_store import (
+                        build_default_confirmation_store,
+                    )
+
+                    await build_default_confirmation_store().reconcile_interrupted()
+                except Exception:
+                    # Do not block startup if DB is not yet migrated in isolated environments.
+                    pass
             if settings.simulator_enabled and settings.database_url:
                 runner = OrderSimulatorRunner(settings.simulator_poll_interval_seconds)
                 runner.start()
@@ -68,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(restaurants_router)
     app.include_router(cart_router)
     app.include_router(orders_router)
+    app.include_router(conversations_router)
 
     # Mount the official MCP Streamable HTTP endpoint at exact path /mcp (no redirect, no /mcp/mcp).
     app.router.routes.append(

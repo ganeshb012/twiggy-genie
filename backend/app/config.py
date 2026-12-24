@@ -48,6 +48,16 @@ class Settings(BaseSettings):
     # Order confirmation challenge token lifetime
     order_confirmation_expire_minutes: int = Field(default=5, ge=1, le=60)
 
+    # Phase 4C1: Separate server-side secret for encrypting recoverable pending
+    # confirmation tokens at rest. MUST be distinct from JWT_SECRET_KEY.
+    confirmation_encryption_key: str = Field(
+        default="",
+        description="Separate server-side secret (Fernet key or >=16-char passphrase) for encrypting pending confirmation tokens at rest.",
+    )
+    conversation_history_max_messages: int = Field(default=20, ge=2, le=100)
+    conversation_history_max_chars: int = Field(default=8000, ge=500, le=50000)
+    confirmation_in_flight_timeout_seconds: int = Field(default=60, ge=5, le=600)
+
     # Order lifecycle simulator (accelerated demo timings; separate from ETA)
     simulator_enabled: bool = True
     simulator_poll_interval_seconds: float = Field(default=2.0, gt=0.1, le=60.0)

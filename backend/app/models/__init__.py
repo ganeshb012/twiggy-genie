@@ -2,7 +2,11 @@
 
 from backend.app.models.cart import Cart, CartItem
 from backend.app.models.catalogue import Dish, Restaurant
-from backend.app.models.conversation import Conversation, Message
+from backend.app.models.conversation import (
+    Conversation,
+    Message,
+    PendingAgentConfirmation,
+)
 from backend.app.models.order import (
     Order,
     OrderConfirmation,
@@ -24,4 +28,5 @@ __all__ = [
     "OrderStatusHistory",
     "Conversation",
     "Message",
+    "PendingAgentConfirmation",
 ]

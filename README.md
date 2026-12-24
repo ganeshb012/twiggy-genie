@@ -244,5 +244,27 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - **Server-only (1):** `place_order` is strictly excluded from LLM tool bindings and executed deterministically only after explicit human approval in a subsequent turn.
 - Multilingual deterministic confirmation classification supports **English, Hindi, Hinglish, and Marathi** (`approve`, `reject`, `ambiguous`).
 - Multi-stage approvals (`BUDGET_APPROVAL_REQUIRED`, `ADDITIONAL_CONFIRMATION_REQUIRED` for totals strictly `> Rs 2000`, or both sequentially) are enforced server-side.
-- Automated regression suite: **125 passed, 1 warning, 0 failed** (`55.89s`).
-- Live Gemini 3.5 Flash-Lite + Neon PostgreSQL verification passed: `add_to_cart` → `preview_order` (ended turn) → `haan confirm karo` (`place_order`) → `track_order` → `cancel_order`, with synthetic eval user cleaned up.
+## Phase 4C1 Status — Database-Backed Conversation & Confirmation Persistence
+
+- Reuses existing `conversations` and `messages` tables with deterministic `sequence_num` ordering (`uq_messages_conversation_seq`).
+- Adds Alembic migration `0005_conv_confirm` (17 chars, under PostgreSQL's `VARCHAR(32)` limit) creating `pending_agent_confirmations` with encrypted token storage (`encrypted_token` via Fernet), SHA-256 `token_hash`, atomic `pending` → `in_flight` claiming, and `uncertain` restart recovery.
+- New environment requirement: `CONFIRMATION_ENCRYPTION_KEY` (must be separate from `JWT_SECRET_KEY`; see `.env.example`).
+- New authenticated APIs:
+  - `POST /api/conversations`
+  - `GET /api/conversations` (paginated, deterministic `updated_at DESC, id DESC`)
+  - `GET /api/conversations/{conversation_id}` (paginated messages in `sequence_num ASC`, strict cross-user isolation)
+- Migration round-trip (`upgrade head` → `downgrade 0004_order_lifecycle` → `upgrade head`) verified on an isolated temporary SQLite database.
+- Phase 4C1 is now **live-verified** on Neon PostgreSQL (migration `0005_conv_confirm` applied, `CONFIRMATION_ENCRYPTION_KEY` configured).
+- `DatabasePendingConfirmationStore` is wired as the default runtime store inside `run_order_agent_turn()`, and `main.py` runs `reconcile_interrupted()` automatically on startup.
+- Fresh uninterrupted pytest suite: **129 passed, 1 warning, 0 failed in 75.90s**.
+- Live Neon PostgreSQL + Gemini 3.5 Flash-Lite restart verification passed: `add_to_cart` (`R047`/`D1163`) → `preview_order` → **full backend restart** → history & Fernet-encrypted confirmation survived → `"haan confirm karo"` placed exactly 1 order → replay blocked → expired/rejected/uncertain recovery verified (no auto-retry) → simulator progressed order `PLACED` → `ACCEPTED` → synthetic eval users cleaned up.
+
+## Phase 4C2 Status — Multi-Turn Intelligence & Personalized Preference Memory
+
+- Structured conversation memory (`backend/app/agents/memory.py`) persists explicit budget, diet, allergen exclusions, spice limits, and verified MCP tool outputs (`search_restaurants`, `get_menu`, cart items) inside `messages` (`role='system'`, hidden from user conversation APIs and `load_bounded_history()`).
+- Zero schema changes required beyond `0005_conv_confirm`; works immediately on live Neon PostgreSQL and survives backend restarts.
+- Multilingual reference resolution (English, Hindi, Hinglish, Marathi): ordinals (`"second one"`, `"doosra"`, `"दुसरा"`), quantity edits (`"make it two"`), `"less spicy"`, `"cheaper"`, and `"repeat my last order"`.
+- Read-only personalized preference memory (`backend/app/services/preferences.py`) derived from non-cancelled verified orders (`top_cuisines`, `frequent_dishes`, `average_order_total`, `preferred_spice_range`) — strictly isolated per user and **never** infers absence of allergies.
+- Repeat-order assistance validates current prices/availability via MCP and **always stops at `preview_order`** for explicit confirmation.
+- Final uninterrupted pytest suite: **133 passed, 1 warning, 0 failed in 59.13s**.
+- Final live Phase 4C1+4C2 verification (Gemini 3.5 Flash-Lite + Neon PostgreSQL + backend restart) passed: `search_restaurants` (budget `500.0`, `dairy`-free) → `get_menu` (`D1154`) → `"Add the second one"` (`add_to_cart`) → `"Make it two"` (`update_cart_item`) → **backend restart** (budget `500.0` & `['dairy']` survived; internal `system` memory snapshots hidden from API; user B received `404` on user A's conversation) → `preview_order` → `"confirm order"` (`order_placed`) → preference isolation (`A=1`, `B=0`) → repeat order stopped at `preview_order` (`awaiting_confirmation`). Synthetic eval users cleaned up.

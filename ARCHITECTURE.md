@@ -119,7 +119,18 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Error unwrapping:** `AuthenticatedMCPClient` unwraps nested `MCPClientError` inside `anyio` `BaseExceptionGroup` so genuine MCP business errors (e.g. `CONFIRMATION_STALE`) surface cleanly instead of generic `ExceptionGroup`.
 - **Temporary in-memory state:** `PendingConfirmationStore` is process-local for Phase 4B2; durable database-backed conversation and confirmation persistence belongs to Phase 4C.
 
-Persistent conversation memory, SSE live streaming, frontend UI, and end-to-end intent evaluation are **not yet implemented** (planned for Phase 4C+).
+### Phase 4C1 Durable Conversation & Confirmation Persistence
+- **Schema (`0005_conv_confirm`):** Reuses `conversations` and `messages` (adding `messages.sequence_num` + `uq_messages_conversation_seq` for deterministic ordering) and adds `pending_agent_confirmations` (`UNIQUE(conversation_id)`, encrypted `encrypted_token`, SHA-256 `token_hash`, `status` in `pending | in_flight | consumed | uncertain | cancelled | expired`).
+- **Encryption at rest (`backend/app/agents/crypto.py`):** Fernet symmetric authenticated encryption keyed by dedicated `CONFIRMATION_ENCRYPTION_KEY` (fails closed if missing, weak, or equal to `JWT_SECRET_KEY`). Plaintext confirmation tokens and JWTs are never persisted or echoed in conversation history.
+- **Atomic claims & restart recovery (`backend/app/agents/db_confirmation_store.py`):** Conditional `UPDATE ... WHERE status = 'pending' AND expires_at > :now` serializes concurrent approvals. `build_default_confirmation_store()` is wired as the default runtime store in `order_agent.py`, and `main.py` invokes `reconcile_interrupted()` on startup. Timeouts or crashes transition `in_flight` → `uncertain`; uncertain orders are **never** automatically retried.
+- **Conversation APIs (`backend/app/api/conversations.py` & `services/conversation.py`):** `POST /api/conversations`, `GET /api/conversations`, and `GET /api/conversations/{conversation_id}` with strict `user_id` ownership, pagination, JWT/secret redaction, and bounded chronological history loading (`load_bounded_history`).
+
+### Phase 4C2 Multi-Turn Memory & Personalized Preferences
+- **Structured conversation memory (`backend/app/agents/memory.py`):** Persists sanitized `ConversationMemory` snapshots (`explicit_budget`, `diet`, `exclude_allergens`, `max_spice`, verified `last_search_results`, `last_menu_items`, `last_cart_items`, `last_referenced_dish`) inside `messages` (`role='system'`, `metadata={'kind': 'memory_snapshot'}`), excluded from user-facing conversation APIs and `load_bounded_history()`. Requires zero schema changes beyond `0005_conv_confirm`.
+- **Constraint retention & reference resolution:** Retains hard budgets and allergen exclusions monotonically across turns (never silently relaxes budgets or removes exclusions). Resolves English, Hindi, Hinglish, and Marathi ordinals, quantity edits, `"less spicy"`, `"cheaper"`, and `"repeat my last order"` solely from verified MCP tool results.
+- **Personalized preference memory (`backend/app/services/preferences.py`):** Read-only `build_user_preference_summary()` and `build_repeat_order_context()` derived strictly from the authenticated user's non-cancelled orders. Allergen safety is **never** inferred from past orders. Repeat-order flows validate via MCP and always stop at `preview_order`.
+
+SSE live streaming, React/Vite frontend UI, and end-to-end 40-intent evaluation are **not yet implemented**.
 
 ## 3. Database Design (12 Tables)
 
