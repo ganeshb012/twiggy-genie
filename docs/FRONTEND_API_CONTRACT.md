@@ -64,6 +64,7 @@ Derived directly from the verified backend implementation (Phases 1–4E, live N
 | `turn_started` | `{conversation_id, client_request_id}` | Show assistant typing indicator |
 | `tool_started` | `{tool, args}` | Show live tool activity pill |
 | `tool_completed` | `{tool, ok, error_code?}` | Update tool pill status |
+| `catalogue_results` | `{tool, kind: "restaurants" \| "menu", data}` | Render verified restaurant/dish discovery cards from allowlisted MCP outputs (`search_restaurants`, `get_menu`) |
 | `text_delta` | `{delta}` | Append incremental text chunk |
 | `cart_updated` | `{tool, cart}` | Refresh live cart drawer immediately |
 | `confirmation_required` | `{stage, total, expires_at, requires_budget_approval, requires_additional_confirmation, preview?}` | Render explicit Confirm / Cancel card (NO token sent to client) |

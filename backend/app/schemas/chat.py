@@ -11,6 +11,7 @@ SSEEventType = Literal[
     "turn_started",
     "tool_started",
     "tool_completed",
+    "catalogue_results",
     "text_delta",
     "cart_updated",
     "confirmation_required",

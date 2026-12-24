@@ -1,0 +1,123 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ChatMessageItem } from "../components/chat/ChatMessageItem";
+import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
+import type { ChatTurnMessage } from "../types/chat";
+
+describe("ChatMessageItem", () => {
+  it("renders assistant text safely without executing HTML", () => {
+    const msg: ChatTurnMessage = {
+      id: "m1",
+      role: "assistant",
+      content: 'Try <script>window.__xss=1</script><b>Masala Dosa</b>',
+      createdAt: "2026-12-25T00:00:00Z",
+    };
+
+    render(<ChatMessageItem message={msg} onViewMenu={vi.fn()} />);
+
+    expect(screen.getByText(/<script>window\.__xss=1<\/script>/)).toBeInTheDocument();
+    expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+  });
+
+  it("renders restaurant cards, invokes onViewMenu, and displays dish & confirmation data", () => {
+    const onViewMenu = vi.fn();
+    const restaurant = {
+      id: "R001",
+      name: "Green Leaf Kitchen",
+      city: "Pune",
+      cuisine: "South Indian",
+      rating: "4.6",
+      open_hours: "09:00-22:00",
+      is_open: true,
+      is_deliverable: true,
+      price_band: 2,
+      distance_km: 1.8,
+      travel_minutes: 7,
+      estimated_eta_minutes: 25,
+      min_matching_price: "140.00",
+      matching_dish_count: 6,
+    };
+
+    const msg: ChatTurnMessage = {
+      id: "m2",
+      role: "assistant",
+      content: "Here is what I found.",
+      createdAt: "2026-12-25T00:00:00Z",
+      toolActivities: [{ id: "t1", tool: "search_restaurants", status: "completed" }],
+      restaurants: [restaurant],
+      menu: {
+        restaurant,
+        total: 1,
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        items: [
+          {
+            id: "D0011",
+            restaurant_id: "R001",
+            name: "Masala Dosa",
+            veg_type: "veg",
+            jain_friendly: false,
+            spice_level: 2,
+            allergens: ["dairy"],
+            price: "180.00",
+            prep_minutes: 18,
+            travel_minutes: 7,
+            eta_minutes: 25,
+            rating: "4.7",
+          },
+        ],
+      },
+      confirmation: {
+        stage: "initial",
+        total: "180.00",
+        restaurant_name: "Green Leaf Kitchen",
+      },
+    };
+
+    render(<ChatMessageItem message={msg} onViewMenu={onViewMenu} />);
+
+    expect(screen.getByText("Searched restaurants")).toBeInTheDocument();
+    expect(screen.getByText("Green Leaf Kitchen")).toBeInTheDocument();
+    expect(screen.getByText("Masala Dosa")).toBeInTheDocument();
+    expect(screen.getByText(/Allergens: Dairy/i)).toBeInTheDocument();
+    expect(screen.getByText(/Order confirmation required/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /view menu/i }));
+    expect(onViewMenu).toHaveBeenCalledWith(restaurant);
+  });
+});
+
+describe("EmptyChatScreen", () => {
+  it("shows heading, personalized greeting, clickable suggestions, and no dev-phase announcements", () => {
+    const onSend = vi.fn();
+    render(
+      <EmptyChatScreen
+        profile={{
+          user_id: "u1",
+          name: "Aarav Sharma",
+          email: "aarav@example.com",
+          city: "Pune",
+          address: null,
+          latitude: null,
+          longitude: null,
+          diet: "veg",
+          allergens: [],
+          default_budget: "500.00",
+          is_eval: false,
+        }}
+        draft=""
+        onDraftChange={vi.fn()}
+        onSend={onSend}
+        isStreaming={false}
+      />
+    );
+
+    expect(screen.getByText("What are you craving?")).toBeInTheDocument();
+    expect(screen.getByText(/Good to see you, Aarav/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Phase 5A|Phase 5B|Phase 5C/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /view my current cart/i }));
+    expect(onSend).toHaveBeenCalledWith("View my current cart");
+  });
+});

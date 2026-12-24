@@ -349,6 +349,16 @@ def _build_order_agent_graph(
                 "tool_completed",
                 {"tool": name, "ok": True},
             )
+            if name in {"search_restaurants", "get_menu"}:
+                await _emit(
+                    on_event,
+                    "catalogue_results",
+                    {
+                        "tool": name,
+                        "kind": "restaurants" if name == "search_restaurants" else "menu",
+                        "data": safe_result,
+                    },
+                )
             if name in MUTATING_CART_TOOLS:
                 await _emit(
                     on_event,

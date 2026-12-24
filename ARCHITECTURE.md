@@ -150,6 +150,12 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **UI & Responsive Shell:** `src/components/ui/` (reusable `BrandMark`, `Button`, `Input`, `Select`, `Alert`, `EmptyState`, `Skeleton`), `src/components/auth/` (`AuthLayout`, `ProtectedRoute`), `src/layouts/AppShell.tsx` (3-column desktop workspace with collapsible mobile/tablet navigation and cart drawers), and pages (`LoginPage`, `RegisterPage`, `WorkspacePage`, `ProfilePage`).
 - **Scope Boundary:** Streaming SSE chat (Phase 5B) and live cart/order tracking UI (Phase 5C) are intentionally not implemented yet.
 
+### Phase 5B Conversational Streaming & Discovery Cards
+- **Backend Extension (backward-compatible):** Added `catalogue_results` to `SSEEventType` (`backend/app/schemas/chat.py`) and emitted sanitized allowlisted MCP outputs (`search_restaurants`, `get_menu`) directly from `order_agent.py` after `tool_completed`.
+- **Frontend SSE Layer:** `src/lib/sseClient.ts` (`createSSEParser`, `streamChatTurn`, `getFriendlyToolLabel`) parses incremental UTF-8 SSE frames without buffering entire responses or retrying uncertain mutations.
+- **Chat Components:** `src/components/chat/{EmptyChatScreen,ChatComposer,ChatMessageItem,ToolActivityRow,RestaurantCard,DishCard,ConfirmationNotice}.tsx` integrated into `WorkspacePage.tsx` with smart auto-scroll and persistent conversation switching.
+- **Testing:** Vitest + React Testing Library configured (`vitest.config.ts`, `src/test/setup.ts`) covering SSE chunk/UTF-8 parsing, HTTP error handling, safe rendering, cards/actions, auth redirect, and conversation switching.
+
 ## 3. Database Design (12 Tables)
 
 1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)

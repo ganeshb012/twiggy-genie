@@ -228,3 +228,143 @@ def test_sse_streaming_events_cart_confirmation_idempotency_and_redaction(client
         for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
             if hasattr(client.app.state, attr):
                 delattr(client.app.state, attr)
+
+
+class _FakeCatalogueMCP:
+    async def discover_tools(self, _token: str):
+        return [
+            DiscoveredMCPTool(
+                name="search_restaurants",
+                description="Search restaurants",
+                input_schema={"type": "object", "properties": {}},
+                output_schema=None,
+            ),
+            DiscoveredMCPTool(
+                name="get_menu",
+                description="Get menu",
+                input_schema={"type": "object", "properties": {}},
+                output_schema=None,
+            ),
+        ]
+
+    async def call_tool(self, _token: str, tool_name: str, _args: dict):
+        if tool_name == "search_restaurants":
+            return {
+                "items": [
+                    {
+                        "id": "R001",
+                        "name": "Spice Garden",
+                        "city": "Pune",
+                        "cuisine": "South Indian",
+                        "rating": "4.5",
+                        "open_hours": "09:00-22:00",
+                        "is_open": True,
+                        "is_deliverable": True,
+                        "price_band": 2,
+                        "distance_km": 2.4,
+                        "travel_minutes": 8,
+                        "estimated_eta_minutes": 26,
+                        "min_matching_price": "180.00",
+                        "matching_dish_count": 5,
+                        "summary_text": "Open South Indian restaurant",
+                    }
+                ],
+                "total": 1,
+                "page": 1,
+                "page_size": 10,
+                "total_pages": 1,
+                "applied_city": "Pune",
+                "applied_diet": "veg",
+                "applied_excluded_allergens": [],
+                "include_closed": False,
+            }
+        if tool_name == "get_menu":
+            return {
+                "restaurant": {
+                    "id": "R001",
+                    "name": "Spice Garden",
+                    "city": "Pune",
+                    "cuisine": "South Indian",
+                    "rating": "4.5",
+                    "open_hours": "09:00-22:00",
+                    "is_open": True,
+                    "is_deliverable": True,
+                    "price_band": 2,
+                    "distance_km": 2.4,
+                    "travel_minutes": 8,
+                    "estimated_eta_minutes": 26,
+                    "min_matching_price": "180.00",
+                    "matching_dish_count": 1,
+                    "summary_text": "Open South Indian restaurant",
+                },
+                "items": [
+                    {
+                        "id": "D0011",
+                        "restaurant_id": "R001",
+                        "name": "Masala Dosa",
+                        "veg_type": "veg",
+                        "jain_friendly": False,
+                        "spice_level": 2,
+                        "allergens": ["dairy"],
+                        "price": "180.00",
+                        "prep_minutes": 18,
+                        "travel_minutes": 8,
+                        "eta_minutes": 26,
+                        "rating": "4.6",
+                    }
+                ],
+                "total": 1,
+                "page": 1,
+                "page_size": 20,
+                "total_pages": 1,
+                "applied_diet": "veg",
+                "applied_excluded_allergens": [],
+            }
+        raise AssertionError(f"Unexpected tool: {tool_name}")
+
+
+def test_sse_emits_structured_catalogue_results(client, db_session):
+    tok, _uid = _new_user_token(client, city="Pune", diet="veg", budget=500)
+    hdr = {"Authorization": f"Bearer {tok}"}
+    conv_id = client.post("/api/conversations", json={"title": "Catalogue SSE"}, headers=hdr).json()["id"]
+
+    sf = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    enc_key = Fernet.generate_key().decode("utf-8")
+    store = DatabasePendingConfirmationStore(sf, enc_key, jwt_secret="jwt-secret-different")
+
+    client.app.state.chat_mcp_client = _FakeCatalogueMCP()
+    client.app.state.chat_confirmation_store = store
+    client.app.state.chat_db_factory = sf
+    client.app.state.chat_llm = _StreamingScriptedLLM(
+        [
+            [AIMessageChunk(content="", tool_calls=[{"id": "s1", "name": "search_restaurants", "args": {"city": "Pune"}}])],
+            [AIMessageChunk(content="", tool_calls=[{"id": "m1", "name": "get_menu", "args": {"restaurant_id": "R001"}}])],
+            [AIMessageChunk(content="Here is Spice Garden and Masala Dosa.")],
+        ]
+    )
+
+    try:
+        resp = client.post(
+            "/api/chat/stream",
+            json={
+                "conversation_id": conv_id,
+                "message": "Show veg restaurants in Pune and the menu",
+                "client_request_id": f"req-{uuid.uuid4().hex}",
+            },
+            headers=hdr,
+        )
+        assert resp.status_code == 200
+        assert tok not in resp.text
+        evs = _parse_sse(resp.text)
+        cat_events = [d for e, d in evs if e == "catalogue_results"]
+        assert len(cat_events) == 2
+        assert cat_events[0]["tool"] == "search_restaurants"
+        assert cat_events[0]["kind"] == "restaurants"
+        assert cat_events[0]["data"]["items"][0]["id"] == "R001"
+        assert cat_events[1]["tool"] == "get_menu"
+        assert cat_events[1]["kind"] == "menu"
+        assert cat_events[1]["data"]["items"][0]["id"] == "D0011"
+    finally:
+        for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
+            if hasattr(client.app.state, attr):
+                delattr(client.app.state, attr)

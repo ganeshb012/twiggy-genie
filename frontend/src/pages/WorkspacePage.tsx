@@ -1,49 +1,60 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  MapPin,
-  MessageSquare,
-  Plus,
-  ShieldCheck,
-  SlidersHorizontal,
-  Wallet,
-} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { AppShell } from "../layouts/AppShell";
+import { ChatComposer } from "../components/chat/ChatComposer";
+import { ChatMessageItem } from "../components/chat/ChatMessageItem";
+import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
-import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError, formatCurrency } from "../lib/apiClient";
-import {
-  SUPPORTED_ALLERGENS,
-  SUPPORTED_DIETS,
-  type ConversationDetailResponse,
-  type ConversationSummary,
-} from "../types/api";
+import { api, ApiError } from "../lib/apiClient";
+import { generateClientRequestId, streamChatTurn } from "../lib/sseClient";
+import type { ConversationSummary } from "../types/api";
+import type {
+  CataloguePayload,
+  ChatTurnMessage,
+  MCPMenuOutput,
+  MCPRestaurantItem,
+  MCPRestaurantSearchOutput,
+} from "../types/chat";
 
-function getDietLabel(value: string | undefined): string {
-  return SUPPORTED_DIETS.find((d) => d.value === value)?.label ?? value ?? "—";
-}
-
-function getAllergenLabel(value: string): string {
-  return SUPPORTED_ALLERGENS.find((a) => a.value === value)?.label ?? value;
+function mapPersistedMessages(
+  raw: Array<{ id: string; role: string; content: string; created_at: string }>
+): ChatTurnMessage[] {
+  return raw
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map((m) => ({
+      id: m.id,
+      role: m.role === "user" ? "user" : "assistant",
+      content: m.content,
+      createdAt: m.created_at,
+    }));
 }
 
 export function WorkspacePage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, token, logout } = useAuth();
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
 
-  const [activeDetail, setActiveDetail] = useState<ConversationDetailResponse | null>(null);
+  const [activeTitle, setActiveTitle] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+
+  const [draft, setDraft] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef(true);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const skipNextFetchIdRef = useRef<string | null>(null);
 
   const loadConversations = useCallback(async () => {
     setIsLoadingList(true);
@@ -64,32 +75,51 @@ export function WorkspacePage() {
     void loadConversations();
   }, [loadConversations]);
 
+  // Abort any active stream on unmount
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // Load messages when conversationId changes
   useEffect(() => {
     if (!conversationId) {
-      setActiveDetail(null);
+      setActiveTitle(null);
+      setMessages([]);
       setDetailError(null);
+      setStreamError(null);
       setIsLoadingDetail(false);
       return;
     }
 
+    if (skipNextFetchIdRef.current === conversationId) {
+      skipNextFetchIdRef.current = null;
+      return;
+    }
+
+    abortControllerRef.current?.abort();
+    setIsStreaming(false);
+
     let cancelled = false;
     setIsLoadingDetail(true);
     setDetailError(null);
+    setStreamError(null);
 
     api.conversations
       .get(conversationId, 1, 100)
       .then((detail) => {
-        if (!cancelled) {
-          setActiveDetail(detail);
-        }
+        if (cancelled) return;
+        setActiveTitle(detail.title);
+        setMessages(mapPersistedMessages(detail.messages));
+        shouldAutoScrollRef.current = true;
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setActiveDetail(null);
-          setDetailError(
-            err instanceof ApiError ? err.message : "Could not load this conversation."
-          );
-        }
+        if (cancelled) return;
+        setMessages([]);
+        setDetailError(
+          err instanceof ApiError ? err.message : "Could not load this conversation."
+        );
       })
       .finally(() => {
         if (!cancelled) {
@@ -102,15 +132,33 @@ export function WorkspacePage() {
     };
   }, [conversationId]);
 
+  // Smart auto-scroll that respects users reading older messages
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 120;
+  }, []);
+
+  useEffect(() => {
+    if (!shouldAutoScrollRef.current) return;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages, isStreaming]);
+
   const handleCreateConversation = async () => {
-    setCreateError(null);
+    setStreamError(null);
     setIsCreating(true);
     try {
       const created = await api.conversations.create({});
       setConversations((prev) => [created, ...prev]);
+      setActiveTitle(created.title);
+      setMessages([]);
+      skipNextFetchIdRef.current = created.id;
       navigate(`/conversations/${created.id}`);
     } catch (err: unknown) {
-      setCreateError(
+      setStreamError(
         err instanceof ApiError ? err.message : "Could not create a new conversation."
       );
     } finally {
@@ -118,9 +166,309 @@ export function WorkspacePage() {
     }
   };
 
+  const handleStopStreaming = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setIsStreaming(false);
+    setMessages((prev) =>
+      prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
+    );
+  };
+
+  const sendMessage = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text || isStreaming || !token) return;
+
+      setStreamError(null);
+      setDraft("");
+      shouldAutoScrollRef.current = true;
+
+      let targetConversationId = conversationId;
+      if (!targetConversationId) {
+        setIsCreating(true);
+        try {
+          const created = await api.conversations.create({
+            title: text.slice(0, 64),
+          });
+          targetConversationId = created.id;
+          setConversations((prev) => [created, ...prev]);
+          setActiveTitle(created.title);
+          skipNextFetchIdRef.current = created.id;
+          navigate(`/conversations/${created.id}`, { replace: true });
+        } catch (err: unknown) {
+          setStreamError(
+            err instanceof ApiError
+              ? err.message
+              : "Could not start a new conversation."
+          );
+          setDraft(text);
+          setIsCreating(false);
+          return;
+        } finally {
+          setIsCreating(false);
+        }
+      }
+
+      const clientRequestId = generateClientRequestId();
+      const userMessageId = `user-${clientRequestId}`;
+      const assistantMessageId = `assistant-${clientRequestId}`;
+      const nowIso = new Date().toISOString();
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: userMessageId,
+          role: "user",
+          content: text,
+          createdAt: nowIso,
+        },
+        {
+          id: assistantMessageId,
+          role: "assistant",
+          content: "",
+          createdAt: nowIso,
+          isStreaming: true,
+          toolActivities: [],
+          restaurants: [],
+          menu: null,
+        },
+      ]);
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setIsStreaming(true);
+
+      const updateAssistant = (
+        updater: (msg: ChatTurnMessage) => ChatTurnMessage
+      ) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantMessageId ? updater(m) : m))
+        );
+      };
+
+      try {
+        await streamChatTurn({
+          conversationId: targetConversationId,
+          message: text,
+          clientRequestId,
+          token,
+          signal: controller.signal,
+          onUnauthorized: () => {
+            logout();
+            navigate("/login", { replace: true });
+          },
+          onEvent: ({ event, data }) => {
+            const payload = (data && typeof data === "object"
+              ? data
+              : {}) as Record<string, unknown>;
+
+            if (event === "tool_started") {
+              const toolName = String(payload.tool ?? "tool");
+              updateAssistant((m) => ({
+                ...m,
+                toolActivities: [
+                  ...(m.toolActivities ?? []),
+                  {
+                    id: `${toolName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    tool: toolName,
+                    status: "running",
+                  },
+                ],
+              }));
+              return;
+            }
+
+            if (event === "tool_completed") {
+              const toolName = String(payload.tool ?? "tool");
+              const ok = payload.ok !== false;
+              const errorCode =
+                typeof payload.error_code === "string"
+                  ? payload.error_code
+                  : undefined;
+              updateAssistant((m) => {
+                const list = [...(m.toolActivities ?? [])];
+                for (let i = list.length - 1; i >= 0; i--) {
+                  if (list[i].tool === toolName && list[i].status === "running") {
+                    list[i] = {
+                      ...list[i],
+                      status: ok ? "completed" : "failed",
+                      errorCode,
+                    };
+                    return { ...m, toolActivities: list };
+                  }
+                }
+                return {
+                  ...m,
+                  toolActivities: [
+                    ...list,
+                    {
+                      id: `${toolName}-${Date.now()}`,
+                      tool: toolName,
+                      status: ok ? "completed" : "failed",
+                      errorCode,
+                    },
+                  ],
+                };
+              });
+              return;
+            }
+
+            if (event === "catalogue_results") {
+              const cat = payload as unknown as CataloguePayload;
+              if (cat.kind === "restaurants") {
+                const searchData = cat.data as MCPRestaurantSearchOutput;
+                if (Array.isArray(searchData?.items)) {
+                  updateAssistant((m) => ({
+                    ...m,
+                    restaurants: searchData.items,
+                  }));
+                }
+              } else if (cat.kind === "menu") {
+                const menuData = cat.data as MCPMenuOutput;
+                if (menuData?.restaurant && Array.isArray(menuData?.items)) {
+                  updateAssistant((m) => ({
+                    ...m,
+                    menu: menuData,
+                  }));
+                }
+              }
+              return;
+            }
+
+            if (event === "text_delta") {
+              const delta = typeof payload.delta === "string" ? payload.delta : "";
+              if (delta) {
+                updateAssistant((m) => ({
+                  ...m,
+                  content: m.content + delta,
+                }));
+              }
+              return;
+            }
+
+            if (event === "confirmation_required") {
+              const preview =
+                payload.preview && typeof payload.preview === "object"
+                  ? (payload.preview as Record<string, unknown>)
+                  : undefined;
+              updateAssistant((m) => ({
+                ...m,
+                confirmation: {
+                  stage: String(payload.stage ?? "initial"),
+                  total: String(payload.total ?? "0"),
+                  expires_at:
+                    typeof payload.expires_at === "string"
+                      ? payload.expires_at
+                      : null,
+                  requires_budget_approval: Boolean(
+                    payload.requires_budget_approval
+                  ),
+                  requires_additional_confirmation: Boolean(
+                    payload.requires_additional_confirmation
+                  ),
+                  restaurant_name:
+                    typeof preview?.restaurant_name === "string"
+                      ? preview.restaurant_name
+                      : undefined,
+                },
+              }));
+              return;
+            }
+
+            if (event === "order_placed") {
+              const order =
+                payload.order && typeof payload.order === "object"
+                  ? (payload.order as Record<string, unknown>)
+                  : payload;
+              updateAssistant((m) => ({
+                ...m,
+                orderPlaced: {
+                  order_id:
+                    typeof order.order_id === "string"
+                      ? order.order_id
+                      : undefined,
+                  status:
+                    typeof order.status === "string" ? order.status : "PLACED",
+                  total:
+                    typeof order.total === "string" || typeof order.total === "number"
+                      ? order.total
+                      : undefined,
+                  estimated_eta_minutes:
+                    typeof order.estimated_eta_minutes === "number"
+                      ? order.estimated_eta_minutes
+                      : null,
+                },
+              }));
+              return;
+            }
+
+            if (event === "error") {
+              const errMsg =
+                typeof payload.message === "string"
+                  ? payload.message
+                  : "Something went wrong while processing your request.";
+              const errCode =
+                typeof payload.error_code === "string"
+                  ? payload.error_code
+                  : undefined;
+              updateAssistant((m) => ({
+                ...m,
+                error: { code: errCode, message: errMsg },
+              }));
+              return;
+            }
+
+            if (event === "done") {
+              updateAssistant((m) => ({ ...m, isStreaming: false }));
+            }
+          },
+        });
+
+        // Refresh conversation list metadata in background after completed turn
+        void api.conversations
+          .list(1, 40)
+          .then((res) => setConversations(res.items))
+          .catch(() => {});
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          updateAssistant((m) => ({ ...m, isStreaming: false }));
+          return;
+        }
+        const messageText =
+          err instanceof ApiError
+            ? err.message
+            : "The response could not be completed.";
+        const errCode = err instanceof ApiError ? err.code : undefined;
+        updateAssistant((m) => ({
+          ...m,
+          isStreaming: false,
+          error: { code: errCode, message: messageText },
+        }));
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        setIsStreaming(false);
+        updateAssistant((m) => ({ ...m, isStreaming: false }));
+      }
+    },
+    [conversationId, isStreaming, logout, navigate, token]
+  );
+
+  const handleViewMenu = useCallback(
+    (restaurant: MCPRestaurantItem) => {
+      void sendMessage(`Show the menu for ${restaurant.name} (${restaurant.id}).`);
+    },
+    [sendMessage]
+  );
+
   const pageTitle = conversationId
-    ? activeDetail?.title?.trim() || "Conversation"
-    : "Workspace";
+    ? activeTitle?.trim() || "Conversation"
+    : "Twiggy Genie";
+
+  const showEmptyScreen =
+    !isLoadingDetail && !detailError && messages.length === 0;
 
   return (
     <AppShell
@@ -133,178 +481,79 @@ export function WorkspacePage() {
       isCreatingConversation={isCreating}
       pageTitle={pageTitle}
     >
-      <div className="w-full max-w-[780px] mx-auto px-3.5 sm:px-8 py-6 sm:py-10 space-y-6 min-w-0">
-        {createError && <Alert variant="error">{createError}</Alert>}
-
-        {!conversationId && (
-          <div className="space-y-8 min-w-0">
-            <div className="space-y-2.5">
-              <p className="text-[12.5px] font-medium text-forest uppercase tracking-[0.06em]">
-                Welcome back{profile?.name ? `, ${profile.name.split(" ")[0]}` : ""}
-              </p>
-              <h2 className="font-serif text-[26px] sm:text-[34px] leading-[1.2] tracking-[-0.02em] text-ink font-normal">
-                Your ordering workspace is ready.
-              </h2>
-              <p className="text-[14.5px] text-ink-secondary leading-6 max-w-[560px]">
-                Conversations, dietary safeguards, and delivery preferences are synced
-                with your account. Start a conversation thread or review your saved
-                preferences before ordering.
-              </p>
+      <div className="h-full flex flex-col min-h-0 min-w-0">
+        {/* Scrollable message area */}
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-clip"
+        >
+          {streamError && (
+            <div className="w-full max-w-[740px] mx-auto px-4 sm:px-6 pt-4">
+              <Alert variant="error">{streamError}</Alert>
             </div>
+          )}
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-              <Button
-                variant="primary"
-                size="md"
-                isLoading={isCreating}
-                className="w-full sm:w-auto"
-                onClick={() => void handleCreateConversation()}
-              >
-                {!isCreating && <Plus className="h-4 w-4" aria-hidden="true" />}
-                Start new conversation
+          {isLoadingDetail && (
+            <div
+              className="w-full max-w-[740px] mx-auto px-4 sm:px-6 py-8 space-y-5"
+              aria-label="Loading conversation"
+            >
+              <Skeleton className="h-12 w-2/3 ml-auto rounded-xl" />
+              <Skeleton className="h-24 w-11/12 rounded-lg" />
+              <Skeleton className="h-16 w-4/5 rounded-lg" />
+            </div>
+          )}
+
+          {!isLoadingDetail && detailError && (
+            <div className="w-full max-w-[600px] mx-auto px-4 sm:px-6 py-12 space-y-4">
+              <Alert variant="error" title="Conversation unavailable">
+                {detailError}
+              </Alert>
+              <Button variant="secondary" onClick={() => navigate("/")}>
+                Start a new conversation
               </Button>
-              <Link
-                to="/profile"
-                className="inline-flex items-center justify-center gap-2 h-10 px-4 w-full sm:w-auto text-[14px] font-medium rounded-md border border-border bg-surface text-ink hover:bg-ivory hover:border-border-strong"
-              >
-                <SlidersHorizontal className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
-                Edit preferences
-              </Link>
             </div>
+          )}
 
-            {/* Active profile summary cards */}
-            <section aria-label="Active account preferences" className="pt-2">
-              <h3 className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-tertiary mb-3">
-                Active safeguards
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="p-4 rounded-lg bg-surface border border-border space-y-1.5">
-                  <div className="flex items-center gap-2 text-ink-secondary text-[12.5px]">
-                    <MapPin className="h-3.5 w-3.5 text-forest" strokeWidth={1.7} aria-hidden="true" />
-                    Delivery city
-                  </div>
-                  <p className="text-[15px] font-medium text-ink">
-                    {profile?.city ?? "—"}
-                  </p>
-                  <p className="text-[12px] text-ink-tertiary truncate">
-                    {profile?.address || "No street address saved"}
-                  </p>
-                </div>
+          {showEmptyScreen && (
+            <EmptyChatScreen
+              profile={profile}
+              draft={draft}
+              onDraftChange={setDraft}
+              onSend={(msg) => void sendMessage(msg)}
+              isStreaming={isStreaming}
+            />
+          )}
 
-                <div className="p-4 rounded-lg bg-surface border border-border space-y-1.5">
-                  <div className="flex items-center gap-2 text-ink-secondary text-[12.5px]">
-                    <ShieldCheck className="h-3.5 w-3.5 text-forest" strokeWidth={1.7} aria-hidden="true" />
-                    Diet &amp; exclusions
-                  </div>
-                  <p className="text-[15px] font-medium text-ink">
-                    {getDietLabel(profile?.diet)}
-                  </p>
-                  <p className="text-[12px] text-ink-tertiary truncate">
-                    {profile?.allergens && profile.allergens.length > 0
-                      ? `Excludes: ${profile.allergens.map(getAllergenLabel).join(", ")}`
-                      : "No allergens excluded"}
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-lg bg-surface border border-border space-y-1.5">
-                  <div className="flex items-center gap-2 text-ink-secondary text-[12.5px]">
-                    <Wallet className="h-3.5 w-3.5 text-forest" strokeWidth={1.7} aria-hidden="true" />
-                    Default budget
-                  </div>
-                  <p className="text-[15px] font-medium text-ink tabular-nums">
-                    {formatCurrency(profile?.default_budget)}
-                  </p>
-                  <p className="text-[12px] text-ink-tertiary">
-                    Separate approval above limit
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            <Alert variant="info" title="Foundation phase (5A)">
-              Real-time streaming chat and tool execution arrive in Phase 5B. Live cart
-              sync, order preview, confirmation, and tracking arrive in Phase 5C.
-            </Alert>
-          </div>
-        )}
-
-        {conversationId && isLoadingDetail && (
-          <div className="space-y-4 py-4" aria-label="Loading conversation messages">
-            <Skeleton className="h-6 w-56" />
-            <Skeleton className="h-20 w-full rounded-lg" />
-            <Skeleton className="h-24 w-11/12 rounded-lg" />
-          </div>
-        )}
-
-        {conversationId && !isLoadingDetail && detailError && (
-          <div className="space-y-4">
-            <Alert variant="error" title="Conversation unavailable">
-              {detailError}
-            </Alert>
-            <Button variant="secondary" onClick={() => navigate("/")}>
-              Back to workspace
-            </Button>
-          </div>
-        )}
-
-        {conversationId && !isLoadingDetail && !detailError && activeDetail && (
-          <div className="space-y-6">
-            <div className="border-b border-border pb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <div className="space-y-0.5 min-w-0">
-                <h2 className="text-[20px] font-medium text-ink tracking-[-0.015em] truncate">
-                  {activeDetail.title?.trim() || "Untitled conversation"}
-                </h2>
-                <p className="text-[12.5px] text-ink-tertiary tabular-nums">
-                  {activeDetail.total_messages}{" "}
-                  {activeDetail.total_messages === 1 ? "message" : "messages"} · Created{" "}
-                  {new Date(activeDetail.created_at).toLocaleDateString([], {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </p>
-              </div>
-            </div>
-
-            {activeDetail.messages.length === 0 ? (
-              <div className="rounded-lg bg-surface border border-border">
-                <EmptyState
-                  icon={MessageSquare}
-                  title="Conversation created"
-                  description="This thread is saved to your account. Interactive streaming chat will be connected here in Phase 5B."
+          {!isLoadingDetail && !detailError && messages.length > 0 && (
+            <div
+              className="w-full max-w-[740px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-7"
+              aria-label="Conversation messages"
+            >
+              {messages.map((msg) => (
+                <ChatMessageItem
+                  key={msg.id}
+                  message={msg}
+                  disableActions={isStreaming}
+                  onViewMenu={handleViewMenu}
                 />
-              </div>
-            ) : (
-              <div className="space-y-4" aria-label="Conversation history">
-                {activeDetail.messages.map((msg) => {
-                  const isUser = msg.role === "user";
-                  return (
-                    <article
-                      key={msg.id}
-                      className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-                    >
-                      <div
-                        className={`max-w-[85%] rounded-lg px-4 py-3 text-[14px] leading-6 border whitespace-pre-wrap break-words ${
-                          isUser
-                            ? "bg-forest-soft border-forest/20 text-ink"
-                            : "bg-surface border-border text-ink"
-                        }`}
-                      >
-                        <p className="text-[11.5px] font-medium text-ink-tertiary mb-1 uppercase tracking-[0.04em]">
-                          {isUser ? "You" : msg.role === "assistant" ? "Twiggy Genie" : msg.role}
-                        </p>
-                        <div>{msg.content}</div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+              ))}
+            </div>
+          )}
+        </div>
 
-            <div className="rounded-lg bg-ivory border border-border px-4 py-3 text-[13px] text-ink-secondary">
-              Interactive message composer and live SSE tool execution are scheduled for
-              Phase 5B. This view currently displays persisted conversation history from
-              the backend.
+        {/* Sticky composer when conversation has messages */}
+        {!showEmptyScreen && !detailError && (
+          <div className="shrink-0 border-t border-border bg-canvas/95 backdrop-blur-xs px-3.5 sm:px-6 py-3">
+            <div className="w-full max-w-[740px] mx-auto">
+              <ChatComposer
+                value={draft}
+                onChange={setDraft}
+                onSubmit={(msg) => void sendMessage(msg)}
+                onStop={handleStopStreaming}
+                isStreaming={isStreaming}
+              />
             </div>
           </div>
         )}

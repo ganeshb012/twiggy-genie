@@ -204,3 +204,16 @@ This file records actual AI-assisted engineering work performed during developme
   - `npm run build` succeeded in `5.04s` (`dist/assets/index-*.js` `313.81 kB` / `97.49 kB` gzip, `dist/assets/index-*.css` `22.54 kB` / `5.13 kB` gzip).
   - Live API smoke test against Neon PostgreSQL + Vite dev server passed (`HEALTH 200`, `VITE_INDEX 200`, `CORS_PREFLIGHT 200`, `REGISTER 201`, `LOGIN 200`, `INVALID_TOKEN 401`, `GET_PROFILE 200`, `PATCH_PROFILE 200`, `CREATE_CONV 201`, `LIST_CONV 200`, `GET_CONV 200`); synthetic user deleted afterward.
 - **Limitations:** No headless browser tool was available in this session to capture `1440px`/`1024px`/`390px` screenshots automatically. Phase 5B (streaming chat) and Phase 5C (live cart & order tracking UI) are not yet implemented.
+
+## Phase 5B — Conversational AI Interface, SSE Streaming & Discovery Cards (2026-12-25)
+
+### AI-Assisted Work
+- **Backend contract extension:** Added backward-compatible `catalogue_results` SSE event (`backend/app/schemas/chat.py`, `backend/app/agents/order_agent.py`) derived strictly from allowlisted MCP `search_restaurants`/`get_menu` outputs. Added regression test `test_sse_emits_structured_catalogue_results` in `backend/tests/test_phase4d1_streaming.py` and updated `docs/FRONTEND_API_CONTRACT.md`.
+- **Frontend SSE & UI:** Installed `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`. Created `src/types/chat.ts`, `src/lib/sseClient.ts`, `src/components/chat/{EmptyChatScreen,ChatComposer,ChatMessageItem,ToolActivityRow,RestaurantCard,DishCard,ConfirmationNotice}.tsx`, updated `WorkspacePage.tsx`, and added `vitest.config.ts`, `src/test/{setup.ts,sseClient.test.ts,chatComponents.test.tsx,workspaceAndAuth.test.tsx}`.
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `10.02s` (`dist/assets/index-CYkeiRI5.js` `333.98 kB` / `103.96 kB` gzip).
+  - `npm test`: **3 test files, 10 passed in `6.81s`**.
+  - Backend SSE pytest (`test_phase4d1_streaming.py`, `test_phase4d2_order_stream.py`): **4 passed in `4.52s`**.
+  - Live Gemini + Neon + MCP SSE smoke test: `turn_started` → `search_restaurants` → `get_menu (R047)` → **56 `text_delta` chunks** (`FIRST_DELTA +12.193s`, `TOTAL +17.384s`) → `done`; synthetic user cleaned up.
+- **Limitations:** Pre-existing `uvicorn` on port `8000` needs a restart to emit `catalogue_results` live. Chrome remote debugging was not enabled so automated browser screenshots could not be captured. Interactive cart/checkout/tracking UI belongs to Phase 5C.

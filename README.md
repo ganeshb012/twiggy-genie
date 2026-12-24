@@ -315,3 +315,16 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - **Build & Type Check:** `npx tsc --noEmit` passed (0 errors); `npm run build` succeeded in `5.04s` (`dist/assets/index-*.js` `313.81 kB` / `97.49 kB` gzip, `dist/assets/index-*.css` `22.54 kB` / `5.13 kB` gzip).
 - **Live Integration Verification:** Verified `GET /api/health`, CORS preflight (`http://127.0.0.1:5173`), `POST /api/auth/register` (`201`), `POST /api/auth/login` (`200`), invalid token `401`, `GET/PATCH /api/profile` (`200`), `POST /api/conversations` (`201`), and `GET /api/conversations/{id}` (`200`) against live Neon PostgreSQL; synthetic test user deleted afterward.
 - **Note / Limitation:** Phase 5A intentionally stops before streaming chat (Phase 5B) and live cart/order tracking UI (Phase 5C). Automated visual browser screenshots across `1440px`/`1024px`/`390px` were not captured in this session (no headless browser tool available in this session).
+
+## Phase 5B Status — Conversational AI Interface, Real-Time SSE Streaming & Discovery Cards
+
+- Replaced the development workspace with a live conversational AI interface backed by `POST /api/chat/stream` using an authenticated fetch-based SSE client (`frontend/src/lib/sseClient.ts`) supporting partial frames, CRLF/LF normalization, multi-byte UTF-8 multilingual text (English, Hindi, Hinglish, Marathi), and strict no-auto-retry safety on uncertain mutations.
+- Added backward-compatible `catalogue_results` SSE event in `backend/app/schemas/chat.py` and `backend/app/agents/order_agent.py` emitting sanitized, allowlisted MCP outputs for `search_restaurants` and `get_menu` (zero LLM text parsing).
+- New frontend components: `EmptyChatScreen` (`"What are you craving?"`, personalized greeting, clickable suggestions, no dev-phase announcements), `ChatComposer`, `ChatMessageItem` (safe React text rendering, zero raw HTML), `ToolActivityRow`, `RestaurantCard` (with live **View menu** action invoking the agent), `DishCard`, and `ConfirmationNotice`.
+- **Tests & Build:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: succeeded in `10.02s` (`dist/assets/index-CYkeiRI5.js` `333.98 kB` / `103.96 kB` gzip).
+  - `npm test` (Vitest + RTL): **3 test files passed, 10/10 tests passed in `6.81s`**.
+  - Backend SSE regression tests (`test_phase4d1_streaming.py`, `test_phase4d2_order_stream.py`): **4 passed in `4.52s`** (including `test_sse_emits_structured_catalogue_results`).
+- **Live Gemini + Neon + MCP SSE Check:** `turn_started` → `search_restaurants` → `get_menu (R047)` → **56 incremental `text_delta` chunks** (`FIRST_DELTA +12.193s`, `TOTAL +17.384s`) → `done`. Synthetic eval user cleaned up.
+- **Note:** Restart any running `uvicorn` instance without `--reload` so the new `catalogue_results` SSE event is active live. Full interactive cart/checkout/tracking UI belongs to Phase 5C.
