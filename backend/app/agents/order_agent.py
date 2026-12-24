@@ -91,6 +91,53 @@ def _strip_secrets(payload: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in payload.items() if k != "confirmation_id"}
 
 
+async def _emit(
+    on_event: Any | None,
+    event_type: str,
+    payload: dict[str, Any],
+) -> None:
+    if on_event is None:
+        return
+    await on_event(event_type, payload)
+
+
+async def _stream_or_invoke_llm(
+    llm_with_tools: Any,
+    messages: list[BaseMessage],
+    timeout_seconds: float,
+    on_event: Any | None,
+) -> tuple[AIMessage, bool]:
+    """Stream LLM tokens incrementally when supported; returns ``(ai_msg, streamed_any_text)``."""
+    if on_event is not None and callable(getattr(llm_with_tools, "astream", None)):
+        merged: Any | None = None
+        streamed_text = False
+        async def _consume() -> None:
+            nonlocal merged, streamed_text
+            async for chunk in llm_with_tools.astream(messages):
+                merged = chunk if merged is None else (merged + chunk)
+                delta = _extract_text(getattr(chunk, "content", ""))
+                if delta:
+                    streamed_text = True
+                    await _emit(on_event, "text_delta", {"delta": delta})
+
+        await asyncio.wait_for(_consume(), timeout=timeout_seconds)
+        if merged is None:
+            return AIMessage(content=""), False
+        # Convert AIMessageChunk -> AIMessage preserving tool_calls.
+        if isinstance(merged, AIMessage):
+            return merged, streamed_text
+        return (
+            AIMessage(
+                content=_extract_text(getattr(merged, "content", "")),
+                tool_calls=list(getattr(merged, "tool_calls", None) or []),
+            ),
+            streamed_text,
+        )
+
+    msg = await _invoke_llm_safely(llm_with_tools, messages, timeout_seconds)
+    return msg, False
+
+
 def _build_order_agent_graph(
     *,
     mcp_client: AuthenticatedMCPClient,
@@ -98,16 +145,25 @@ def _build_order_agent_graph(
     tool_schemas: list[dict[str, Any]],
     confirmation_store: Any,
     memory: Any | None = None,
+    on_event: Any | None = None,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
 ):
     llm_with_tools = llm.bind_tools(tool_schemas)
+    streamed_any_text = {"value": False}
 
     async def agent_node(state: OrderAgentState) -> dict[str, Any]:
         messages = list(state.get("messages") or [])
         iteration = int(state.get("iteration_count") or 0) + 1
         try:
-            ai_msg = await _invoke_llm_safely(llm_with_tools, messages, llm_timeout_seconds)
+            ai_msg, did_stream = await _stream_or_invoke_llm(
+                llm_with_tools,
+                messages,
+                llm_timeout_seconds,
+                on_event,
+            )
+            if did_stream:
+                streamed_any_text["value"] = True
         except asyncio.TimeoutError:
             err = "LLM request timed out. Please try again."
             return {"messages": [AIMessage(content=err)], "iteration_count": iteration, "error": err}
@@ -176,12 +232,22 @@ def _build_order_agent_graph(
                 await confirmation_store.clear(user_id, conversation_id)
 
             try:
+                await _emit(
+                    on_event,
+                    "tool_started",
+                    {"tool": name, "args": _strip_secrets(enforced_args)},
+                )
                 # Never blindly retry mutating tools.
                 result = await asyncio.wait_for(
                     mcp_client.call_tool(token, name, enforced_args),
                     timeout=mcp_timeout_seconds,
                 )
             except asyncio.TimeoutError:
+                await _emit(
+                    on_event,
+                    "tool_completed",
+                    {"tool": name, "ok": False, "error_code": "MCP_TIMEOUT"},
+                )
                 envelope = {
                     "untrusted_tool_data": True,
                     "ok": False,
@@ -192,6 +258,11 @@ def _build_order_agent_graph(
                 tool_messages.append(ToolMessage(content=json.dumps(envelope), tool_call_id=call_id))
                 continue
             except MCPClientError as exc:
+                await _emit(
+                    on_event,
+                    "tool_completed",
+                    {"tool": name, "ok": False, "error_code": "MCP_TOOL_ERROR", "message": str(exc)},
+                )
                 envelope = {
                     "untrusted_tool_data": True,
                     "ok": False,
@@ -243,6 +314,25 @@ def _build_order_agent_graph(
                         tool_call_id=call_id,
                     )
                 )
+                await _emit(
+                    on_event,
+                    "tool_completed",
+                    {"tool": "preview_order", "ok": True},
+                )
+                await _emit(
+                    on_event,
+                    "confirmation_required",
+                    {
+                        "stage": str(result.get("confirmation_stage") or "initial"),
+                        "total": str(result.get("total")),
+                        "expires_at": result.get("expires_at"),
+                        "requires_budget_approval": bool(result.get("requires_budget_approval")),
+                        "requires_additional_confirmation": bool(
+                            result.get("requires_additional_confirmation")
+                        ),
+                        "preview": safe_preview,
+                    },
+                )
                 # END TURN IMMEDIATELY: never place an order in the preview turn!
                 awaiting = True
                 preview_resp = format_preview_prompt(safe_preview)
@@ -252,6 +342,19 @@ def _build_order_agent_graph(
                 from backend.app.agents.memory import update_memory_from_tool_result
 
                 update_memory_from_tool_result(memory, name, result)
+
+            safe_result = _strip_secrets(result)
+            await _emit(
+                on_event,
+                "tool_completed",
+                {"tool": name, "ok": True},
+            )
+            if name in MUTATING_CART_TOOLS:
+                await _emit(
+                    on_event,
+                    "cart_updated",
+                    {"tool": name, "cart": safe_result},
+                )
 
             trace.append({"tool": name, "args": enforced_args, "ok": True})
             tool_messages.append(
@@ -349,6 +452,8 @@ async def run_order_agent_turn(
     prior_messages: list[BaseMessage] | None = None,
     db_session_factory: Any | None = None,
     persist_conversation: bool = False,
+    client_request_id: str | None = None,
+    on_event: Any | None = None,
     history_max_messages: int = 20,
     history_max_chars: int = 8000,
     max_iterations: int = 6,
@@ -381,7 +486,14 @@ async def run_order_agent_turn(
                     max_messages=history_max_messages,
                     max_chars=history_max_chars,
                 )
-            append_message(db, user_id, conversation_id, "user", user_message)
+            append_message(
+                db,
+                user_id,
+                conversation_id,
+                "user",
+                user_message,
+                metadata={"client_request_id": client_request_id} if client_request_id else None,
+            )
 
     def _finish(result: OrderAgentTurnResult) -> OrderAgentTurnResult:
         _persist_turn(
@@ -489,6 +601,7 @@ async def run_order_agent_turn(
 
             trace: list[dict[str, Any]] = []
             try:
+                await _emit(on_event, "tool_started", {"tool": "place_order", "args": {}})
                 placed = await asyncio.wait_for(
                     client.call_tool(
                         bearer_token,
@@ -498,6 +611,7 @@ async def run_order_agent_turn(
                     timeout=mcp_timeout_seconds,
                 )
             except asyncio.TimeoutError:
+                await _emit(on_event, "tool_completed", {"tool": "place_order", "ok": False, "error_code": "MCP_TIMEOUT"})
                 await _maybe_call(confirmation_store, "mark_uncertain", user_id, conversation_id)
                 trace.append({"tool": "place_order", "args": {}, "ok": False, "error": "MCP_TIMEOUT"})
                 return _finish(
@@ -589,9 +703,30 @@ async def run_order_agent_turn(
                         "error": placed.get("error_code"),
                     }
                 )
+                await _emit(
+                    on_event,
+                    "tool_completed",
+                    {"tool": "place_order", "ok": False, "stage": next_stage, "error_code": placed.get("error_code")},
+                )
+                await _emit(
+                    on_event,
+                    "confirmation_required",
+                    {
+                        "stage": next_stage,
+                        "total": str(placed.get("total") or claimed.total),
+                        "expires_at": placed.get("expires_at"),
+                        "requires_budget_approval": next_stage == "budget_approval",
+                        "requires_additional_confirmation": (
+                            next_stage == "high_value"
+                            or bool(placed.get("requires_additional_confirmation"))
+                        ),
+                    },
+                )
+                stage_text = format_stage_prompt(placed)
+                await _emit(on_event, "text_delta", {"delta": stage_text})
                 return _finish(
                     OrderAgentTurnResult(
-                        response_text=format_stage_prompt(placed),
+                        response_text=stage_text,
                         status="awaiting_confirmation",
                         tool_trace=trace,
                         awaiting_confirmation=True,
@@ -608,10 +743,14 @@ async def run_order_agent_turn(
                 conversation_id,
                 order_data.get("order_id"),
             )
+            await _emit(on_event, "tool_completed", {"tool": "place_order", "ok": True, "order_id": order_data.get("order_id")})
+            await _emit(on_event, "order_placed", {"order": order_data})
+            placed_text = format_placed_order(order_data)
+            await _emit(on_event, "text_delta", {"delta": placed_text})
             trace.append({"tool": "place_order", "args": {}, "ok": True, "order_id": order_data.get("order_id")})
             return _finish(
                 OrderAgentTurnResult(
-                    response_text=format_placed_order(order_data),
+                    response_text=placed_text,
                     status="order_placed",
                     tool_trace=trace,
                     order=order_data,
@@ -678,6 +817,7 @@ async def run_order_agent_turn(
         tool_schemas=tool_schemas,
         confirmation_store=confirmation_store,
         memory=conv_memory,
+        on_event=on_event,
         llm_timeout_seconds=llm_timeout_seconds,
         mcp_timeout_seconds=mcp_timeout_seconds,
     )
@@ -720,9 +860,11 @@ async def run_order_agent_turn(
     out_messages = list(final_state.get("messages") or [])
     awaiting = bool(final_state.get("awaiting_confirmation"))
     if awaiting and final_state.get("preview_response"):
+        preview_txt = str(final_state["preview_response"])
+        await _emit(on_event, "text_delta", {"delta": preview_txt})
         return _finish(
             OrderAgentTurnResult(
-                response_text=str(final_state["preview_response"]),
+                response_text=preview_txt,
                 status="awaiting_confirmation",
                 tool_trace=list(final_state.get("tool_trace") or []),
                 iterations=int(final_state.get("iteration_count") or 0),

@@ -268,3 +268,38 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - Repeat-order assistance validates current prices/availability via MCP and **always stops at `preview_order`** for explicit confirmation.
 - Final uninterrupted pytest suite: **133 passed, 1 warning, 0 failed in 59.13s**.
 - Final live Phase 4C1+4C2 verification (Gemini 3.5 Flash-Lite + Neon PostgreSQL + backend restart) passed: `search_restaurants` (budget `500.0`, `dairy`-free) → `get_menu` (`D1154`) → `"Add the second one"` (`add_to_cart`) → `"Make it two"` (`update_cart_item`) → **backend restart** (budget `500.0` & `['dairy']` survived; internal `system` memory snapshots hidden from API; user B received `404` on user A's conversation) → `preview_order` → `"confirm order"` (`order_placed`) → preference isolation (`A=1`, `B=0`) → repeat order stopped at `preview_order` (`awaiting_confirmation`). Synthetic eval users cleaned up.
+
+## Phase 4D1 Status — Real-Time SSE Streaming Chat & Live Tool/Cart Events
+
+- Authenticated endpoint: `POST /api/chat/stream` (`text/event-stream`), accepting `{conversation_id, message, client_request_id}` (`extra="forbid"`; user identity derived strictly from JWT).
+- Reuses the existing LangGraph `order_agent.py` (no duplicate agent) with genuine incremental LLM streaming (`llm_with_tools.astream()`).
+- Typed SSE events: `turn_started`, `tool_started`, `tool_completed`, `text_delta`, `cart_updated`, `confirmation_required`, `order_placed`, `error`, `done` — all passed through secret/JWT/`confirmation_id` redaction.
+- Per-`(user_id, conversation_id)` concurrency locking + `client_request_id` idempotency (in-memory fast check + persisted DB check across restarts → `409 Conflict`).
+- Full pytest regression suite: **134 passed, 1 warning, 0 failed in 69.95s**.
+- Live Gemini 3.5 Flash-Lite + Neon PostgreSQL SSE verification passed:
+  - Turn 1: `turn_started` → `tool_started` → `tool_completed` → `cart_updated` → `tool_started` → `tool_completed` → `confirmation_required` → `text_delta` → `done`
+  - Duplicate `client_request_id`: rejected with `409`
+  - Turn 2 (`"haan confirm karo"`): `turn_started` → `tool_started` → `tool_completed` → `order_placed` → `text_delta` → `done`
+
+## Phase 4D2 Status — Real-Time Order Tracking via SSE
+
+- Authenticated endpoint: `GET /api/orders/{order_id}/stream` (`text/event-stream`, read-only, owner-only; rejects URL query tokens with `400`).
+- Typed SSE events with stable order-scoped `id: <order_id>:<history_id>`: `order_snapshot`, `order_status_changed`, `order_cancelled`, `order_delivered`, `heartbeat`, `stream_error`, `stream_completed`.
+- Reconnect recovery via `Last-Event-ID` validated strictly within the requested `order_id` (zero duplicate status events, cross-order IDs safely ignored).
+- Releases DB connections between every poll cycle and closes immediately on terminal state (`DELIVERED` / `CANCELLED`) or disconnect.
+- Full pytest regression suite: **136 passed, 1 warning, 0 failed in 73.75s**.
+- Live verification passed:
+  - **Phase 4D1 incremental Gemini streaming:** 17 real `text_delta` chunks arriving incrementally (`+13.872s`, `+13.939s`, `+13.989s`, `+14.072s`, `+14.155s`, `+14.194s`).
+  - **Phase 4D2 Neon SSE order tracking:** `order_snapshot (PLACED)` → live simulator `order_status_changed (ACCEPTED)` → cancelled & reconnected with `Last-Event-ID` emitting **only** `order_status_changed (CANCELLED)` → `order_cancelled` → `stream_completed`. Synthetic eval user cleaned up.
+
+## Phase 4E Status — Final Backend Integration & Frontend Readiness
+
+- Frontend integration contract published at [`docs/FRONTEND_API_CONTRACT.md`](docs/FRONTEND_API_CONTRACT.md) covering all REST endpoints, SSE chat & tracking schemas, error codes, confirmation stages, headers, and MCP tool inventory.
+- Full pytest regression suite: **136 passed, 1 warning, 0 failed in 76.15s**.
+- Live Phase 4E integration verification (Gemini 3.5 Flash-Lite + Neon PostgreSQL + Streamable HTTP `/mcp`) passed:
+  - All 11 MCP tools discoverable (`add_to_cart`, `cancel_order`, `clear_cart`, `get_menu`, `place_order`, `preview_order`, `remove_from_cart`, `search_restaurants`, `track_order`, `update_cart_item`, `view_cart`).
+  - `R007` prompt-injection payload absent from MCP response.
+  - Live SSE search latency recorded: `first_delta=15.493s`, `total=19.273s`.
+  - Cross-user conversation & cart isolation verified (`404` on other user's conversation, empty cart for user B).
+  - Dual approval preview verified on live catalogue: `total=Rs 2142.00` → `budget_approval=True`, `high_value=True`.
+- **Backend is ready for frontend implementation (Phase 5).**

@@ -130,7 +130,18 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Constraint retention & reference resolution:** Retains hard budgets and allergen exclusions monotonically across turns (never silently relaxes budgets or removes exclusions). Resolves English, Hindi, Hinglish, and Marathi ordinals, quantity edits, `"less spicy"`, `"cheaper"`, and `"repeat my last order"` solely from verified MCP tool results.
 - **Personalized preference memory (`backend/app/services/preferences.py`):** Read-only `build_user_preference_summary()` and `build_repeat_order_context()` derived strictly from the authenticated user's non-cancelled orders. Allergen safety is **never** inferred from past orders. Repeat-order flows validate via MCP and always stop at `preview_order`.
 
-SSE live streaming, React/Vite frontend UI, and end-to-end 40-intent evaluation are **not yet implemented**.
+### Phase 4D1 SSE Streaming Chat & Live Tool Events
+- **`POST /api/chat/stream` (`backend/app/api/chat.py`, `schemas/chat.py`):** Authenticated `StreamingResponse` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`) reusing `run_order_agent_turn()` directly via an async `on_event` queue.
+- **Genuine incremental streaming:** Uses `llm_with_tools.astream()` to emit `text_delta` chunks as they arrive (falls back to `ainvoke` only for non-streaming fakes).
+- **Concurrency & idempotency (`backend/app/agents/streaming.py`):** `TurnCoordinator` serializes active turns per `(user_id, conversation_id)` and checks `client_request_id` both in memory (fast path) and in persisted user messages (`409 DUPLICATE_REQUEST` across restarts).
+- **Security:** Every SSE frame is serialized through `format_sse_event()` calling `sanitize_metadata()`, ensuring JWTs, API keys, and raw `confirmation_id` tokens never leave the server.
+
+### Phase 4D2 Real-Time Order Tracking SSE
+- **`GET /api/orders/{order_id}/stream` (`backend/app/api/order_stream.py`, `schemas/order_stream.py`):** Authenticated, read-only SSE stream validating JWT & order ownership before streaming and rejecting query-string tokens. Never invokes the LLM or mutates order state.
+- **Stable event IDs & reconnect recovery:** Uses `id: <order_id>:<history_id>` and strictly scoped `Last-Event-ID` parsing (`parse_last_event_id`) to resume without duplicates or cross-order leakage.
+- **DB connection hygiene:** Opens and closes a short-lived SQLAlchemy session per poll cycle (never holds a connection across `asyncio.sleep`). Closes cleanly on `DELIVERED`, `CANCELLED`, max duration, or client disconnect.
+
+React/Vite frontend UI and the 40-intent automated evaluation suite are **not yet implemented**.
 
 ## 3. Database Design (12 Tables)
 

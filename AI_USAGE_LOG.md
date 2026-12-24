@@ -178,3 +178,17 @@ This file records actual AI-assisted engineering work performed during developme
 - **Final verification (Phase 4C1 + 4C2):**
   - Uninterrupted full pytest suite: **133 passed, 1 warning, 0 failed in 59.13s**.
   - Live Gemini 3.5 Flash-Lite + Neon PostgreSQL + backend restart verification passed: `search_restaurants` (budget `500.0`, `dairy`-free) → `get_menu` (`D1154` Peanut Chikki) → `"Add the second one"` (`add_to_cart`) → `"Make it two"` (`update_cart_item`) → backend restart survival (budget `500.0`, `['dairy']`) → internal `role='system'` snapshots hidden from API (`roles=['assistant', 'user']`) → cross-user `404` isolation → `preview_order` → `confirm order` (`order_placed`) → preference isolation (`A=1, B=0`) → repeat order stopped at `preview_order`. Synthetic eval users cleaned up.
+
+### Phase 4D1 — Real-Time SSE Streaming Chat & Live Tool/Cart Events
+- **Streaming endpoint & coordinator:** Added `backend/app/schemas/chat.py` (`ChatStreamRequest`, `format_sse_event`), `backend/app/agents/streaming.py` (`TurnCoordinator`, DB `client_request_id` duplicate detection), and `backend/app/api/chat.py` (`POST /api/chat/stream`).
+- **Order agent streaming:** Added `on_event`, `client_request_id`, and `_stream_or_invoke_llm()` (`astream`) to `backend/app/agents/order_agent.py` reusing the exact existing LangGraph agent, confirmation gate, and memory modules.
+- **Optimization caught during live test:** Reordered `coordinator.try_acquire()` ahead of `request_id_exists_in_db()` so fast duplicate `client_request_id` requests return `409` immediately without waiting on a Neon DB query.
+- **Verification:** Full pytest suite **`134 passed, 1 warning, 0 failed in 69.95s`**. Live Gemini 3.5 Flash-Lite + Neon PostgreSQL SSE verification passed all events (`turn_started`, `tool_started`, `tool_completed`, `cart_updated`, `confirmation_required`, `order_placed`, `text_delta`, `done`) and `409` duplicate rejection, with synthetic eval user cleanup.
+
+### Phase 4D2 — Real-Time Order Tracking via SSE
+- **Order tracking SSE endpoint:** Added `backend/app/schemas/order_stream.py` and `backend/app/api/order_stream.py` (`GET /api/orders/{order_id}/stream`), mounted in `backend/app/main.py`.
+- **Verification:** Full pytest suite **`136 passed, 1 warning, 0 failed in 73.75s`**. Live verification confirmed: (a) **17 genuine incremental Gemini `text_delta` chunks** (`+13.872s` to `+14.194s` sample), and (b) live Neon order tracking `PLACED` → `ACCEPTED` → cancel + `Last-Event-ID` reconnect emitting only `CANCELLED` → `order_cancelled` → `stream_completed`, with synthetic eval user cleanup.
+
+### Phase 4E — Final Genie AI Backend Integration & Frontend Readiness
+- **Contract documentation:** Added `docs/FRONTEND_API_CONTRACT.md` derived directly from actual FastAPI, SSE, guardrail, and MCP implementations.
+- **Verification:** Full pytest suite **`136 passed, 1 warning, 0 failed in 76.15s`**. Live Neon + Gemini + Streamable HTTP MCP verification confirmed all 11 MCP tools, `R007` prompt-injection omission, SSE search latency (`first_delta=15.493s`, `total=19.273s`), cross-user isolation, and `Rs 2142.00` dual `budget_approval=True` + `high_value=True` preview. Synthetic eval users cleaned up.
