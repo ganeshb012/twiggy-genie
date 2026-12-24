@@ -51,6 +51,18 @@ def _validate_bearer_token(bearer_token: str) -> str:
     return token
 
 
+def _unwrap_mcp_client_error(exc: BaseException) -> MCPClientError | None:
+    """Extract a nested ``MCPClientError`` raised inside an anyio TaskGroup."""
+    if isinstance(exc, MCPClientError):
+        return exc
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            found = _unwrap_mcp_client_error(sub)
+            if found is not None:
+                return found
+    return None
+
+
 class AuthenticatedMCPClient:
     """Stateless per-user Streamable HTTP client for Twiggy Genie's ``/mcp`` server."""
 
@@ -109,6 +121,9 @@ class AuthenticatedMCPClient:
         except MCPClientError:
             raise
         except Exception as exc:
+            nested = _unwrap_mcp_client_error(exc)
+            if nested is not None:
+                raise nested from exc
             raise MCPClientError(
                 f"Failed to connect or authenticate with MCP server at {self._mcp_url}: "
                 f"{type(exc).__name__}"
@@ -140,6 +155,9 @@ class AuthenticatedMCPClient:
         except MCPClientError:
             raise
         except Exception as exc:
+            nested = _unwrap_mcp_client_error(exc)
+            if nested is not None:
+                raise nested from exc
             raise MCPClientError(
                 f"Failed to invoke MCP tool '{name}' at {self._mcp_url}: "
                 f"{type(exc).__name__}"

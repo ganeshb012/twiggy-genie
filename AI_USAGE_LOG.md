@@ -143,3 +143,19 @@ This file records actual AI-assisted engineering work performed during developme
 - **Live connectivity & NLU:** Verified `gemini-3.5-flash-lite` parses synthetic food intent accurately.
 - **Genuine function calling + MCP grounding:** Verified Gemini generated `search_restaurants` (`total=2`, `applied_diet=veg`, `excluded=['peanut']`) and `get_menu` (`R001`, 5 dishes), executed both via `AuthenticatedMCPClient` over Streamable HTTP against Neon PostgreSQL, and generated grounded answers citing real restaurant/dish IDs and prices.
 - **Error handling:** Confirmed invalid key raises `GoogleInvalidRequestError` and unavailable model raises `GoogleModelNotFoundError`. Synthetic eval user cascade-deleted afterward.
+
+## Phase 4B1 — Conversational Agent & Cart Tool Execution (2026-12-25)
+
+### AI-Assisted Work
+- **Agent modules:** Added `backend/app/agents/prompts.py`, `constraints.py`, and `conversational.py` implementing a bounded LangGraph conversational tool-calling loop over the 7 catalogue & cart MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `update_cart_item`, `remove_from_cart`, `clear_cart`).
+- **Safety controls:** Added deterministic multilingual budget extraction & clamping (English, Hindi, Hinglish, Marathi), blocked out-of-scope order tools in code, wrapped all tool outputs in `untrusted_tool_data: true`, prevented blind retries on cart mutations, and added per-call timeouts + safe `429` handling.
+- **Automated tests:** Added `backend/tests/test_agent_phase4b1.py` (10 test cases) covering multilingual budget extraction, clamping, blocked `place_order`, untrusted wrapping, JWT redaction from LLM prompt, rate-limit handling, and bounded iterations.
+- **Live Gemini + Neon MCP verification:** Executed 4 multilingual turns (Hinglish search+menu with `enforced_budget=400.0`, English `add_to_cart`+`view_cart` on `R001`/`D0011`, Marathi `clear_cart`, Hindi ambiguous request asking clarification with zero tool calls). Synthetic eval user cascade-deleted afterward.
+
+### Phase 4B2 — Secure Order Confirmation, Placement, Tracking & Cancellation
+- **Confirmation state machine & order agent:** Added `backend/app/agents/confirmation.py` (`PendingConfirmation`, `PendingConfirmationStore` with atomic `claim()` and `_in_flight` guard, multilingual `classify_confirmation_reply()`, deterministic preview/stage/placed formatters) and `backend/app/agents/order_agent.py` (integrating `preview_order`, `track_order`, `cancel_order` with `place_order` strictly excluded from LLM tools).
+- **Bugs caught and fixed during testing:**
+  1. Concurrent double-confirm race where a second `"confirm"` coroutine could observe `pending is None` after the first popped it and fall through to the LLM — fixed via `_in_flight` tracking and deterministic `CONFIRMATION_IN_PROGRESS` rejection.
+  2. `anyio` `BaseExceptionGroup` wrapping `MCPClientError` inside `AuthenticatedMCPClient` (`mcp_client.py`) — fixed with `_unwrap_mcp_client_error()` so genuine MCP error codes (e.g., `CONFIRMATION_STALE`) propagate cleanly.
+- **Automated tests:** Added `backend/tests/test_agent_phase4b2.py` (18 tests). Full pytest suite: **125 passed, 1 warning, 0 failed** (`55.89s`).
+- **Live Gemini 3.5 Flash-Lite + Neon PostgreSQL verification:** Verified full flow (`add_to_cart` → `preview_order` stopping the turn → `haan confirm karo` invoking `place_order` → `track_order` → `cancel_order`) with synthetic eval user cleanup.

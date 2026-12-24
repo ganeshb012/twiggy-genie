@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 4A Complete & Live-Verified** — Commerce API (Phases 1–2F), Remote MCP Server with all 11 tools (Phases 3A–3D, manually verified with MCP Inspector v2.20.0), and LangGraph agent foundation (`langgraph==1.3.6`, `langchain-core==1.9.6`, `langchain-google-genai==4.6.1`) live-verified with **Gemini (`gemini-3.5-flash-lite`)** function calling through the authenticated Streamable HTTP MCP client.
+> **Current Status:** **Phase 4B1 Complete & Live-Verified** — Commerce API (Phases 1–2F), Remote MCP Server with all 11 tools (Phases 3A–3D), and **LangGraph Conversational Genie Agent** (English, Hindi, Hinglish, Marathi) dynamically executing the 7 catalogue & cart MCP tools with code-level budget clamping, untrusted tool-data wrapping, bounded loops, and safe error handling. Order placement/cancellation, conversation memory, SSE, and frontend UI are deferred to Phase 4B2+.
 
 ## Technology Stack
 
@@ -146,7 +146,8 @@ Set-Location backend
 | Remote MCP server — Tracking & cancellation tools (`track_order`, `cancel_order`) | Done (Phase 3C) |
 | Remote MCP server — Supplementary cart tools & final audit | Done (Phase 3D) |
 | LangGraph agent foundation, LLM adapter & MCP client | Done (Phase 4A — live-verified with Gemini) |
-| Full conversational agent, SSE streaming & frontend UI | Planned (Phase 4B+) |
+| Conversational LangGraph agent & cart tool execution (EN/HI/Hinglish/MR) | Done (Phase 4B1 — live-verified) |
+| Order confirmation UX, persistent memory, SSE & frontend UI | Planned (Phase 4B2+) |
 
 ## Remote MCP Server (`/mcp`, `mcp==1.30.0`)
 
@@ -231,6 +232,17 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (Phases 2A–2F & 3A–3D verified end-to-end via automated tests and manual MCP Inspector v2.20.0 testing).
+- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (Phases 2A–2F, 3A–3D, 4A, 4B1, and 4B2 verified end-to-end).
 - No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited); multi-threaded concurrency tests ran on isolated SQLite.
-- Remote MCP server, SSE live tracking, LangGraph Genie agent, end-to-end intent evaluation, and frontend UI are deferred to Phases 3+.
+- Phase 4B2 uses an in-memory `PendingConfirmationStore` scoped by `(user_id, conversation_id)`; durable database-backed conversation and confirmation state belongs to Phase 4C.
+- SSE live tracking, React/Vite frontend UI, and the 40-intent automated evaluation suite are deferred to subsequent phases.
+
+## Phase 4B2 Status — Secure Order Confirmation, Placement, Tracking & Cancellation
+
+- All 11 authenticated MCP tools are now integrated into the LangGraph Genie agent (`order_agent.py`):
+  - **LLM-callable (10):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `update_cart_item`, `remove_from_cart`, `clear_cart`, `preview_order`, `track_order`, `cancel_order`.
+  - **Server-only (1):** `place_order` is strictly excluded from LLM tool bindings and executed deterministically only after explicit human approval in a subsequent turn.
+- Multilingual deterministic confirmation classification supports **English, Hindi, Hinglish, and Marathi** (`approve`, `reject`, `ambiguous`).
+- Multi-stage approvals (`BUDGET_APPROVAL_REQUIRED`, `ADDITIONAL_CONFIRMATION_REQUIRED` for totals strictly `> Rs 2000`, or both sequentially) are enforced server-side.
+- Automated regression suite: **125 passed, 1 warning, 0 failed** (`55.89s`).
+- Live Gemini 3.5 Flash-Lite + Neon PostgreSQL verification passed: `add_to_cart` → `preview_order` (ended turn) → `haan confirm karo` (`place_order`) → `track_order` → `cancel_order`, with synthetic eval user cleaned up.

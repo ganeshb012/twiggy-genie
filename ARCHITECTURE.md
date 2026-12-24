@@ -107,7 +107,19 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - `backend/app/agents/graph.py` — Modular `StateGraph` (`check_llm_config` → `discover_mcp_tools` → `run_read_only_smoke`). Autonomous order placement is disabled in Phase 4A.
 - **Live Gemini verification (`langchain-google-genai==4.6.1`, `gemini-3.5-flash-lite`):** Verified NLU, genuine function calling (`search_restaurants`, `get_menu`), authenticated MCP execution over Streamable HTTP against Neon PostgreSQL, grounded responses, and error handling (`GoogleInvalidRequestError`, `GoogleModelNotFoundError`). No JWTs or credentials are ever sent to the LLM.
 
-Full conversational agent loop, SSE live streaming, frontend UI, and end-to-end intent evaluation are **not yet implemented** (planned for Phase 4B+).
+### Phase 4B1 Conversational Tool-Calling Agent
+- `backend/app/agents/prompts.py` — Multilingual system prompt (English, Hindi, Hinglish, Marathi) enforcing grounding, clarification, untrusted-data handling, and tool scope boundaries.
+- `backend/app/agents/constraints.py` — Deterministic multilingual budget extractor and `enforce_budget_on_tool_args()` clamping `max_price`/`max_budget` in code. Keeps `ALLOWED_PHASE_4B1_TOOLS` (7 catalogue & cart tools) and adds `ALLOWED_PHASE_4B2_LLM_TOOLS` (10 tools: excludes `place_order` from the LLM).
+- `backend/app/agents/conversational.py` — Bounded LangGraph `StateGraph` (`agent` ↔ `tools`) with per-call timeouts, single safe `429` retry on read-only LLM generation (never blindly retries cart mutations), and `untrusted_tool_data: true` response envelopes. JWTs/API keys are never sent to the LLM.
+
+### Phase 4B2 Secure Confirmation State Machine & Order Agent
+- `backend/app/agents/confirmation.py` — `PendingConfirmation` and `PendingConfirmationStore` (async-locked, atomic `claim()` pop + `_in_flight` guard preventing concurrent double-confirm races). Confirmation tokens (`confirmation_id`) are kept strictly server-side and never sent to the LLM, logged in tool traces, or echoed to users. Includes deterministic multilingual `classify_confirmation_reply()` (English, Hindi, Hinglish, Marathi) returning `"approve"`, `"reject"`, or `"ambiguous"`.
+- `backend/app/agents/order_agent.py` — `OrderAgentState` and `run_order_agent_turn()` wrapping a bounded LangGraph loop over `ALLOWED_PHASE_4B2_LLM_TOOLS` (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `update_cart_item`, `remove_from_cart`, `clear_cart`, `preview_order`, `track_order`, `cancel_order`). `place_order` is strictly excluded from LLM tools and invoked deterministically **only** by the server-side gate after explicit human approval in a subsequent turn.
+- **Multi-stage confirmation:** Preserves backend stages sequentially — `BUDGET_APPROVAL_REQUIRED` (default profile budget exceeded), `ADDITIONAL_CONFIRMATION_REQUIRED` (total strictly `> Rs 2000`; exact `Rs 2000` needs only single confirmation), or both sequentially. Each intermediate stage stores its fresh stage-specific `confirmation_id` server-side and stops the turn.
+- **Error unwrapping:** `AuthenticatedMCPClient` unwraps nested `MCPClientError` inside `anyio` `BaseExceptionGroup` so genuine MCP business errors (e.g. `CONFIRMATION_STALE`) surface cleanly instead of generic `ExceptionGroup`.
+- **Temporary in-memory state:** `PendingConfirmationStore` is process-local for Phase 4B2; durable database-backed conversation and confirmation persistence belongs to Phase 4C.
+
+Persistent conversation memory, SSE live streaming, frontend UI, and end-to-end intent evaluation are **not yet implemented** (planned for Phase 4C+).
 
 ## 3. Database Design (12 Tables)
 
