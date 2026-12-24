@@ -1,11 +1,20 @@
 """Official MCP Python SDK (v1.30.0) Streamable HTTP server for Twiggy Genie.
 
-Phase 3A exposes strictly the two catalogue tools:
+Phase 3A + 3B exposes the six tools:
 - ``search_restaurants``
 - ``get_menu``
+- ``add_to_cart``
+- ``view_cart``
+- ``preview_order``
+- ``place_order``
 
 Mounted at the exact endpoint ``/mcp`` with per-request Bearer JWT authentication
 and allowlisted structured outputs (never forwarding raw restaurant descriptions).
+
+NOTE: Backend confirmation token validation proves possession of a fresh
+stage-specific single-use challenge bound to the exact order snapshot.
+External MCP / AI clients MUST obtain actual human consent between confirmation
+stages before invoking ``place_order``.
 """
 
 from contextlib import contextmanager
@@ -30,18 +39,39 @@ from backend.app.mcp.auth import (
     get_current_mcp_user_id,
 )
 from backend.app.mcp.schemas import (
+    MCPCartBudgetStatus,
+    MCPCartItem,
+    MCPCartOutput,
+    MCPCartRestaurantInfo,
+    MCPCartValidationIssue,
+    MCPDeliveryAddress,
     MCPDishItem,
     MCPMenuOutput,
+    MCPOrderItem,
+    MCPOrderPreviewOutput,
+    MCPPlacedOrder,
+    MCPPlaceOrderOutput,
     MCPRestaurantItem,
     MCPRestaurantSearchOutput,
 )
 from backend.app.models.catalogue import Restaurant
 from backend.app.models.user import User
+from backend.app.schemas.cart import CartAddItemRequest, MAX_CART_ITEM_QUANTITY
+from backend.app.services.cart import (
+    CartServiceError,
+    add_item_to_cart,
+    get_cart_for_user,
+)
 from backend.app.services.catalogue import (
     DishFilterParams,
     RestaurantSearchParams,
     get_restaurant_menu,
     search_restaurants as search_restaurants_service,
+)
+from backend.app.services.order import (
+    OrderServiceError,
+    place_order as place_order_service,
+    preview_order as preview_order_service,
 )
 
 
@@ -329,6 +359,215 @@ def create_mcp_server() -> FastMCP:
             total_pages=menu.total_pages,
             applied_diet=menu.applied_diet,
             applied_excluded_allergens=menu.applied_excluded_allergens,
+        )
+
+    def _to_mcp_cart(cart_resp) -> MCPCartOutput:
+        return MCPCartOutput(
+            cart_id=cart_resp.cart_id,
+            cart_version=cart_resp.cart_version,
+            restaurant=(
+                MCPCartRestaurantInfo(**cart_resp.restaurant.model_dump())
+                if cart_resp.restaurant is not None
+                else None
+            ),
+            items=[MCPCartItem(**i.model_dump()) for i in cart_resp.items],
+            subtotal=cart_resp.subtotal,
+            delivery_fee=cart_resp.delivery_fee,
+            tax=cart_resp.tax,
+            total=cart_resp.total,
+            estimated_eta_minutes=cart_resp.estimated_eta_minutes,
+            travel_minutes=cart_resp.travel_minutes,
+            distance_km=cart_resp.distance_km,
+            applied_diet=cart_resp.applied_diet,
+            applied_excluded_allergens=list(cart_resp.applied_excluded_allergens),
+            budget=MCPCartBudgetStatus(**cart_resp.budget.model_dump()),
+            guardrail_valid=cart_resp.guardrail_valid,
+            validation_issues=[
+                MCPCartValidationIssue(**v.model_dump())
+                for v in cart_resp.validation_issues
+            ],
+            requires_additional_confirmation=cart_resp.requires_additional_confirmation,
+            confirmation_threshold=cart_resp.confirmation_threshold,
+        )
+
+    @mcp.tool(
+        name="add_to_cart",
+        description=(
+            "Add a dish (by exact dish_id, e.g. D0001) to the authenticated user's "
+            "active cart. Enforces dietary, allergen, availability, single-restaurant, "
+            "and budget guardrails on the server. Never accepts client-supplied prices "
+            "or user_id, and never silently replaces an existing cart."
+        ),
+    )
+    def add_to_cart(
+        dish_id: str,
+        quantity: int = 1,
+        restaurant_id: str | None = None,
+        requested_diet: DietType | None = None,
+        exclude_allergens: list[str] | None = None,
+        max_budget: float | None = None,
+        replace_cart: bool = False,
+    ) -> MCPCartOutput:
+        did = dish_id.strip()
+        if not did:
+            raise ToolError("DISH_NOT_FOUND: dish_id is required.")
+        if quantity < 1 or quantity > MAX_CART_ITEM_QUANTITY:
+            raise ToolError(
+                f"INVALID_QUANTITY: quantity must be between 1 and {MAX_CART_ITEM_QUANTITY}."
+            )
+        if max_budget is not None and max_budget < 0:
+            raise ToolError("INVALID_BUDGET: max_budget must be >= 0.")
+
+        payload = CartAddItemRequest(
+            dish_id=did,
+            restaurant_id=restaurant_id.strip() if restaurant_id else None,
+            quantity=quantity,
+            requested_diet=requested_diet,
+            exclude_allergens=list(exclude_allergens or []),
+            max_budget=Decimal(str(max_budget)) if max_budget is not None else None,
+            replace_cart=replace_cart,
+        )
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                cart_resp = add_item_to_cart(db, profile, payload)
+        except CartServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to add item to cart.") from exc
+
+        return _to_mcp_cart(cart_resp)
+
+    @mcp.tool(
+        name="view_cart",
+        description=(
+            "View the authenticated user's active cart, revalidated against their "
+            "latest profile restrictions, catalogue prices, ETA, and budget rules."
+        ),
+    )
+    def view_cart() -> MCPCartOutput:
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                cart_resp = get_cart_for_user(db, profile)
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to load cart.") from exc
+
+        return _to_mcp_cart(cart_resp)
+
+    @mcp.tool(
+        name="preview_order",
+        description=(
+            "Validate the authenticated user's active cart and generate a snapshot-bound "
+            "single-use confirmation_id. You MUST display the complete preview (items, "
+            "total, ETA, delivery address, and any approval warnings) to the human user "
+            "and obtain explicit consent BEFORE calling place_order. "
+            "Previewing an order NEVER creates or places an order."
+        ),
+    )
+    def preview_order() -> MCPOrderPreviewOutput:
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                prev = preview_order_service(db, profile)
+        except OrderServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to preview order.") from exc
+
+        return MCPOrderPreviewOutput(
+            confirmation_id=prev.confirmation_id,
+            confirmation_stage=prev.confirmation_stage,
+            cart_id=prev.cart_id,
+            cart_version=prev.cart_version,
+            restaurant_id=prev.restaurant_id,
+            restaurant_name=prev.restaurant_name,
+            items=[MCPOrderItem(**i.model_dump()) for i in prev.items],
+            subtotal=prev.subtotal,
+            delivery_fee=prev.delivery_fee,
+            tax=prev.tax,
+            total=prev.total,
+            estimated_eta_minutes=prev.estimated_eta_minutes,
+            delivery_address=MCPDeliveryAddress(**prev.delivery_address.model_dump()),
+            expires_at=prev.expires_at,
+            requires_budget_approval=prev.requires_budget_approval,
+            requires_additional_confirmation=prev.requires_additional_confirmation,
+            budget_message=prev.budget_message,
+        )
+
+    @mcp.tool(
+        name="place_order",
+        description=(
+            "Place an order atomically using a valid, unexpired single-use confirmation_id "
+            "from preview_order (or from a prior approval stage). NEVER call this without "
+            "first obtaining explicit human consent. If the response status is "
+            "BUDGET_APPROVAL_REQUIRED or ADDITIONAL_CONFIRMATION_REQUIRED, no order has "
+            "been created: present the new confirmation request to the human user and only "
+            "call place_order again with the newly returned confirmation_id after approval."
+        ),
+    )
+    def place_order(confirmation_id: str) -> MCPPlaceOrderOutput:
+        raw_token = confirmation_id.strip()
+        if not raw_token:
+            raise ToolError("CONFIRMATION_INVALID: confirmation_id is required.")
+
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                placed = place_order_service(db, profile, raw_token)
+        except OrderServiceError as exc:
+            if exc.error_code in (
+                "BUDGET_APPROVAL_REQUIRED",
+                "ADDITIONAL_CONFIRMATION_REQUIRED",
+            ):
+                total_raw = exc.details.get("total")
+                return MCPPlaceOrderOutput(
+                    status=exc.error_code,  # type: ignore[arg-type]
+                    order_placed=False,
+                    error_code=exc.error_code,
+                    message=exc.message,
+                    confirmation_id=str(exc.details.get("confirmation_id", "")),
+                    confirmation_stage=str(exc.details.get("confirmation_stage", "")),
+                    expires_at=(
+                        str(exc.details["expires_at"])
+                        if exc.details.get("expires_at") is not None
+                        else None
+                    ),
+                    total=Decimal(str(total_raw)) if total_raw is not None else None,
+                    requires_additional_confirmation=bool(
+                        exc.details.get("requires_additional_confirmation", False)
+                    ),
+                )
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to place order.") from exc
+
+        return MCPPlaceOrderOutput(
+            status="PLACED",
+            order_placed=True,
+            message="Order placed successfully.",
+            order=MCPPlacedOrder(
+                order_id=placed.order_id,
+                status=placed.status,
+                user_id=placed.user_id,
+                restaurant_id=placed.restaurant_id,
+                items=[MCPOrderItem(**i.model_dump()) for i in placed.items],
+                subtotal=placed.subtotal,
+                delivery_fee=placed.delivery_fee,
+                tax=placed.tax,
+                total=placed.total,
+                delivery_address=MCPDeliveryAddress(**placed.delivery_address.model_dump()),
+                estimated_eta_minutes=placed.estimated_eta_minutes,
+                created_at=placed.created_at,
+            ),
         )
 
     return mcp

@@ -93,10 +93,11 @@ All commerce logic is decoupled from HTTP routers inside reusable service module
 Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Python SDK (`mcp==1.30.0`) Streamable HTTP transport (`stateless_http=True`, DNS rebinding host/origin allowlist enabled):
 - `backend/app/mcp/auth.py` — `MCPBearerAuthMiddleware` enforcing per-request Bearer JWT verification into a task-isolated `contextvars.ContextVar` (no global user state, no fake OAuth).
 - `backend/app/mcp/schemas.py` — Allowlisted Pydantic output models (never expose raw `restaurant.description`).
-- `backend/app/mcp/server.py` — Registers `search_restaurants` and `get_menu`, delegating directly to `backend/app/services/catalogue.py` and `build_safe_restaurant_summary()`.
+- `backend/app/mcp/server.py` — Registers 6 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`), delegating directly to existing commerce services and `build_safe_restaurant_summary()`.
+- `place_order` returns typed `MCPPlaceOrderOutput` distinguishing `PLACED` (`order_placed=true`) from intermediate approval stages (`BUDGET_APPROVAL_REQUIRED`, `ADDITIONAL_CONFIRMATION_REQUIRED`, `order_placed=false`, fresh stage-specific `confirmation_id`). External MCP clients **must** obtain actual human consent between stages.
 - `FastAPI` lifespan manages `mcp_server.session_manager.run()` alongside `OrderSimulatorRunner`.
 
-MCP cart/order/tracking/cancel tools (Phase 3B), SSE live tracking, LangGraph agent, and end-to-end intent evaluation are **not yet implemented**.
+MCP tracking/cancellation tools (`track_order`, `cancel_order` — Phase 3C), SSE live tracking, LangGraph agent, and end-to-end intent evaluation are **not yet implemented**.
 
 ## 3. Database Design (12 Tables)
 

@@ -134,7 +134,14 @@ def test_mcp_initialize_discover_and_catalogue_tools(
 
                         tools_resp = await session.list_tools()
                         names = sorted(t.name for t in tools_resp.tools)
-                        assert names == ["get_menu", "search_restaurants"]
+                        assert names == [
+                            "add_to_cart",
+                            "get_menu",
+                            "place_order",
+                            "preview_order",
+                            "search_restaurants",
+                            "view_cart",
+                        ]
 
                         # Schemas must expose typed inputs & outputs, never user_id
                         for tool in tools_resp.tools:
