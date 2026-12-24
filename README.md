@@ -9,7 +9,7 @@ Twiggy Genie will deliver three integrated components:
 2. **Remote MCP Server** (Bearer-authenticated Model Context Protocol tools)
 3. **Genie Conversational AI Web Application** (React + Vite + TypeScript + Tailwind CSS)
 
-> **Current Status:** **Phase 3C Complete** — Full Twiggy Commerce API (Phases 1–2F) plus complete Remote MCP Server (`mcp==1.30.0`, Streamable HTTP at `/mcp`) with all **8** mandatory Bearer-authenticated tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+> **Current Status:** **Phase 3D Complete** — Full Twiggy Commerce API (Phases 1–2F) plus complete Remote MCP Server (`mcp==1.30.0`, Streamable HTTP at `/mcp`) with all **8 mandatory** tools + **3 supplementary** cart-editing tools.
 
 ## Technology Stack
 
@@ -144,7 +144,49 @@ Set-Location backend
 | Remote MCP server — Foundation, auth & catalogue tools (`/mcp`) | Done (Phase 3A) |
 | Remote MCP server — Cart & secure order tools (`add_to_cart`, `view_cart`, `preview_order`, `place_order`) | Done (Phase 3B) |
 | Remote MCP server — Tracking & cancellation tools (`track_order`, `cancel_order`) | Done (Phase 3C) |
+| Remote MCP server — Supplementary cart tools & final audit | Done (Phase 3D) |
 | LangGraph Genie agent + UI | Planned (Phase 4+) |
+
+## Remote MCP Server (`/mcp`, `mcp==1.30.0`)
+
+Transport: **Streamable HTTP** at exact `http://localhost:8000/mcp` with per-request `Authorization: Bearer <token>` (tokens from `POST /api/eval/token` work directly).
+
+### Mandatory Tools (8)
+1. `search_restaurants`
+2. `get_menu`
+3. `add_to_cart`
+4. `view_cart`
+5. `preview_order`
+6. `place_order`
+7. `track_order`
+8. `cancel_order`
+
+### Supplementary Cart-Editing Tools (3)
+9. `update_cart_item` (`dish_id`, absolute `quantity`)
+10. `remove_from_cart` (`dish_id`)
+11. `clear_cart`
+
+### Manual MCP Inspector Verification (Completed — v2.20.0)
+All **11** MCP tools were manually verified against live Neon PostgreSQL using **MCP Inspector v2.20.0** over Streamable HTTP with Bearer JWT authentication:
+- Bearer JWT auth, tool discovery (all 11 tools), `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, confirmed `place_order`, automatic order status progression (`track_order`), delivered cancellation rejection (`cancel_order`), `update_cart_item` + budget override detection, `remove_from_cart`, and `clear_cart` all passed.
+- Latest automated pytest suite: **95 passed, 0 failed**.
+
+### Connecting with Official MCP Inspector (Windows PowerShell)
+```powershell
+# 1. Start the backend server
+.venv\Scripts\uvicorn.exe backend.app.main:app --host 127.0.0.1 --port 8000
+
+# 2. Obtain a fresh evaluation token (do NOT commit or share the token)
+$tok = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/eval/token `
+  -ContentType "application/json" `
+  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}').token
+
+# 3. Launch official MCP Inspector (requires Node.js/npm)
+npx @modelcontextprotocol/inspector
+# Select Transport: Streamable HTTP
+# URL: http://127.0.0.1:8000/mcp
+# Header: Authorization: Bearer <paste $tok>
+```
 
 ## Restaurant & Menu API (Phase 2A)
 
@@ -188,6 +230,6 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 ## Known Limitations
 
 - `twiggy_genie_v1/` is excluded from Git until dataset redistribution permission is confirmed.
-- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (Phases 2A–2F & 3A MCP Streamable HTTP verified end-to-end with isolated evaluation users, cleaned up afterward).
+- Live Neon PostgreSQL schema is at revision `0004_order_lifecycle` (Phases 2A–2F & 3A–3D verified end-to-end via automated tests and manual MCP Inspector v2.20.0 testing).
 - No separate PostgreSQL concurrency test branch/instance is available locally (Docker prohibited); multi-threaded concurrency tests ran on isolated SQLite.
 - Remote MCP server, SSE live tracking, LangGraph Genie agent, end-to-end intent evaluation, and frontend UI are deferred to Phases 3+.

@@ -26,11 +26,14 @@ DATASET_DIR = Path(__file__).resolve().parents[2] / "twiggy_genie_v1"
 ALL_EIGHT_TOOLS = [
     "add_to_cart",
     "cancel_order",
+    "clear_cart",
     "get_menu",
     "place_order",
     "preview_order",
+    "remove_from_cart",
     "search_restaurants",
     "track_order",
+    "update_cart_item",
     "view_cart",
 ]
 TIMINGS = SimulatorTimings(

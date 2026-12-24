@@ -137,11 +137,14 @@ def test_mcp_initialize_discover_and_catalogue_tools(
                         assert names == [
                             "add_to_cart",
                             "cancel_order",
+                            "clear_cart",
                             "get_menu",
                             "place_order",
                             "preview_order",
+                            "remove_from_cart",
                             "search_restaurants",
                             "track_order",
+                            "update_cart_item",
                             "view_cart",
                         ]
 

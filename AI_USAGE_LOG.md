@@ -108,3 +108,22 @@ This file records actual AI-assisted engineering work performed during developme
 - **MCP tools:** Added `track_order` and `cancel_order` to `backend/app/mcp/server.py`, delegating directly to `backend/app/services/order_lifecycle.py` with owner isolation and idempotent cancellation. All 8 mandatory MCP tools are now live at `/mcp`.
 - **Tests:** Updated tool discovery assertions in `test_mcp_phase3a.py` and `test_mcp_phase3b.py`, and added `backend/tests/test_mcp_phase3c.py` covering all 8 tools, tracking, unknown/cross-user rejection, persisted status history, simulator progression, eligible/ineligible/idempotent cancellation, and terminal state enforcement.
 - **Live Neon PostgreSQL verification (`mcp==1.30.0`, Streamable HTTP):** Executed full 8-tool workflow with 2 isolated synthetic evaluation users (exact 8 tools discovered, `R001`/`D0011` order placed, `PLACED -> DELIVERED` visible via `track_order`, cross-user track/cancel rejected, eligible cancel + idempotent repeat passed), then cascade-deleted both synthetic eval users cleanly.
+
+## Phase 3D — Supplementary Cart Editing Tools & Final MCP Audit (2026-12-24)
+
+### AI-Assisted Work
+- **Supplementary MCP tools:** Added `update_cart_item`, `remove_from_cart`, and `clear_cart` to `backend/app/mcp/server.py`, delegating directly to `backend/app/services/cart.py` while preserving all 8 mandatory tool names and contracts.
+- **Tests:** Updated tool discovery lists in `test_mcp_phase3a/3b/3c.py` and added `backend/tests/test_mcp_phase3d.py` verifying multi-turn add→update→preview→mutate→stale-reject→remove→cross-user clear isolation.
+- **Live Neon PostgreSQL smoke test:** Verified all 11 tools discovered and supplementary cart-editing + stale-confirmation flow against Neon PostgreSQL; synthetic eval user cascade-deleted afterward.
+- **MCP Inspector v2.20.0 manual verification (completed against live Neon PostgreSQL, Streamable HTTP):**
+  1. Bearer JWT authentication succeeded.
+  2. All 11 MCP tools discovered and manually tested.
+  3. Restaurant search (`search_restaurants`) and menu retrieval (`get_menu`) succeeded.
+  4. `add_to_cart` and `view_cart` succeeded.
+  5. `preview_order` and confirmed `place_order` succeeded.
+  6. Automatic order status progression verified via `track_order`.
+  7. Delivered order cancellation correctly rejected via `cancel_order`.
+  8. `update_cart_item` and budget override detection succeeded.
+  9. Individual item removal (`remove_from_cart`) succeeded.
+  10. `clear_cart` succeeded.
+  11. Automated pytest suite: **95 passed, 0 failed**.

@@ -1,6 +1,7 @@
 """Official MCP Python SDK (v1.30.0) Streamable HTTP server for Twiggy Genie.
 
-Phase 3A–3C exposes all eight mandatory tools:
+Phase 3A–3D exposes the 8 mandatory tools + 3 supplementary cart-editing tools:
+Mandatory:
 - ``search_restaurants``
 - ``get_menu``
 - ``add_to_cart``
@@ -9,6 +10,10 @@ Phase 3A–3C exposes all eight mandatory tools:
 - ``place_order``
 - ``track_order``
 - ``cancel_order``
+Supplementary:
+- ``update_cart_item``
+- ``remove_from_cart``
+- ``clear_cart``
 
 Mounted at the exact endpoint ``/mcp`` with per-request Bearer JWT authentication
 and allowlisted structured outputs (never forwarding raw restaurant descriptions).
@@ -62,11 +67,18 @@ from backend.app.mcp.schemas import (
 )
 from backend.app.models.catalogue import Restaurant
 from backend.app.models.user import User
-from backend.app.schemas.cart import CartAddItemRequest, MAX_CART_ITEM_QUANTITY
+from backend.app.schemas.cart import (
+    CartAddItemRequest,
+    CartUpdateItemRequest,
+    MAX_CART_ITEM_QUANTITY,
+)
 from backend.app.services.cart import (
     CartServiceError,
     add_item_to_cart,
+    clear_cart as clear_cart_service,
     get_cart_for_user,
+    remove_cart_item,
+    update_cart_item as update_cart_item_service,
 )
 from backend.app.services.catalogue import (
     DishFilterParams,
@@ -447,6 +459,94 @@ def create_mcp_server() -> FastMCP:
             raise
         except Exception as exc:
             raise ToolError("Failed to add item to cart.") from exc
+
+        return _to_mcp_cart(cart_resp)
+
+    @mcp.tool(
+        name="update_cart_item",
+        description=(
+            "Supplementary tool: set the absolute quantity of a dish in the "
+            "authenticated user's active cart. Enforces guardrails, budget caps, "
+            "cart versioning, and invalidates stale order confirmations."
+        ),
+    )
+    def update_cart_item(
+        dish_id: str,
+        quantity: int,
+        requested_diet: DietType | None = None,
+        exclude_allergens: list[str] | None = None,
+        max_budget: float | None = None,
+    ) -> MCPCartOutput:
+        did = dish_id.strip()
+        if not did:
+            raise ToolError("DISH_NOT_FOUND: dish_id is required.")
+        if quantity < 1 or quantity > MAX_CART_ITEM_QUANTITY:
+            raise ToolError(
+                f"INVALID_QUANTITY: quantity must be between 1 and {MAX_CART_ITEM_QUANTITY}."
+            )
+        if max_budget is not None and max_budget < 0:
+            raise ToolError("INVALID_BUDGET: max_budget must be >= 0.")
+
+        payload = CartUpdateItemRequest(
+            quantity=quantity,
+            requested_diet=requested_diet,
+            exclude_allergens=exclude_allergens,
+            max_budget=Decimal(str(max_budget)) if max_budget is not None else None,
+        )
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                cart_resp = update_cart_item_service(db, profile, did, payload)
+        except CartServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to update cart item.") from exc
+
+        return _to_mcp_cart(cart_resp)
+
+    @mcp.tool(
+        name="remove_from_cart",
+        description=(
+            "Supplementary tool: remove a specific dish from the authenticated user's "
+            "active cart (allowed even if the dish became unavailable or unsafe). "
+            "Never removes unrelated items."
+        ),
+    )
+    def remove_from_cart(dish_id: str) -> MCPCartOutput:
+        did = dish_id.strip()
+        if not did:
+            raise ToolError("DISH_NOT_FOUND: dish_id is required.")
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                cart_resp = remove_cart_item(db, profile, did)
+        except CartServiceError as exc:
+            raise ToolError(f"{exc.error_code}: {exc.message}") from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to remove item from cart.") from exc
+
+        return _to_mcp_cart(cart_resp)
+
+    @mcp.tool(
+        name="clear_cart",
+        description=(
+            "Supplementary tool: clear all items from only the authenticated user's "
+            "active cart and increment cart version."
+        ),
+    )
+    def clear_cart() -> MCPCartOutput:
+        try:
+            with _session_scope() as db:
+                profile = _load_authenticated_profile(db)
+                cart_resp = clear_cart_service(db, profile)
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError("Failed to clear cart.") from exc
 
         return _to_mcp_cart(cart_resp)
 
