@@ -105,6 +105,7 @@ class ConversationMemory:
     last_menu_items: list[dict[str, Any]] = field(default_factory=list)
     last_cart_items: list[dict[str, Any]] = field(default_factory=list)
     last_referenced_dish: dict[str, Any] | None = None
+    pending_budget_approval: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -120,6 +121,11 @@ class ConversationMemory:
             "last_menu_items": list(self.last_menu_items[:15]),
             "last_cart_items": list(self.last_cart_items[:15]),
             "last_referenced_dish": dict(self.last_referenced_dish) if self.last_referenced_dish else None,
+            "pending_budget_approval": (
+                dict(self.pending_budget_approval)
+                if isinstance(self.pending_budget_approval, dict)
+                else None
+            ),
         }
 
     @classmethod
@@ -139,6 +145,11 @@ class ConversationMemory:
             last_menu_items=list(data.get("last_menu_items") or []),
             last_cart_items=list(data.get("last_cart_items") or []),
             last_referenced_dish=dict(data["last_referenced_dish"]) if isinstance(data.get("last_referenced_dish"), dict) else None,
+            pending_budget_approval=(
+                dict(data["pending_budget_approval"])
+                if isinstance(data.get("pending_budget_approval"), dict)
+                else None
+            ),
         )
 
 

@@ -314,3 +314,13 @@ This file records actual AI-assisted engineering work performed during developme
 - **Migration:** Added additive migration `backend/alembic/versions/0007_order_payment_method.py` (revises `0006_order_feedback`). Round-trip tested on isolated SQLite (`upgrade head` → `downgrade 0006_order_feedback` → `upgrade head`); **NOT applied to live Neon PostgreSQL**.
 - **Frontend:** Expanded `CheckoutFlowCard.tsx` and `CartPanel.tsx` to 4 steps (`Review` → `Address` → `Select payment method` → `Final confirmation`), invalidated stale state on cart edits during Steps 3 and 4, added `Change` link & `Amount to pay on delivery` on Step 4, and surfaced `Cash on delivery` / `Payable on delivery` on `OrderTrackingCard.tsx` and `OrdersPage.tsx`.
 - **Tests & Build:** Updated `checkout.test.tsx` and `workspaceAndAuth.test.tsx`; added `backend/tests/test_payment_method_phase5c4.py` (3 tests). Frontend: `tsc` 0 errors, `npm test` **8/8 files, 35/35 passed**, `npm run build` `11.39s`. Backend: **149/150** full run + `test_payment_method_phase5c4.py` **3/3** passed after fixing `cwd=backend_dir` in the Alembic test (**150/150 total passing**).
+
+## Phase 5D1 — Intelligent Multilingual Voice Ordering (2026-12-25)
+
+### AI-Assisted Work
+- **Verified Gemini audio capability:** Confirmed `gemini-3.5-flash-lite` natively accepts multimodal audio bytes via already-installed `google-genai 3.12.0` (`AUDIO_API_OK: True`), requiring zero extra paid APIs or keys.
+- **Backend:** Added `backend/app/api/voice.py` (`/api/voice/transcribe`, `/api/voice/prepare-speech`), registered in `backend/app/main.py`, and enhanced `backend/app/agents/prompts.py` for natural code-switching and script matching across English, Hindi, Marathi, Hinglish, Roman Hindi, Roman Marathi, and mixed sentences.
+- **Frontend:** Added `api.voice` in `apiClient.ts`; upgraded `ChatComposer.tsx` (mic button, animated Listening waveform, Stop/Cancel, Transcribing state, editable transcript, never auto-sends, permission/error handling, privacy note) and `ChatMessageItem.tsx` (`Listen`/`Stop` button calling `prepare-speech` + best available Indian `speechSynthesis` voice).
+- **Live Gemini TTS preparation probe:** Verified natural Devanagari transliteration for Marathi, Hindi, Roman Marathi, Hinglish, and mixed Marathi-Hindi-English sentences.
+- **Tests & Build:** Added `backend/tests/test_voice_phase5d1.py` (4 tests) and `frontend/src/test/voice.test.tsx` (3 tests). Frontend: `tsc` 0 errors, `npm test` **9/9 files, 38/38 passed**, `npm run build` `12.21s`.
+- **Limitations:** Real microphone speech capture across Indian accents and audible speaker playback require live user testing in Chrome.

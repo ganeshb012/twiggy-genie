@@ -186,6 +186,7 @@ def post_cart_budget_approval(
         approved_val = float(updated.total)
         if conv_mem.explicit_budget is None or approved_val > conv_mem.explicit_budget:
             conv_mem.explicit_budget = approved_val
+        conv_mem.pending_budget_approval = None
         save_conversation_memory(db, current_user.id, payload.conversation_id, conv_mem)
 
     return updated

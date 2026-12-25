@@ -116,6 +116,7 @@ export type SSEEventType =
   | "order_tracking"
   | "text_delta"
   | "cart_updated"
+  | "budget_approval_required"
   | "confirmation_required"
   | "order_placed"
   | "error"

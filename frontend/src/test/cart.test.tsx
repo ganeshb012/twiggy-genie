@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
-import { CartProvider, shouldApplyCartUpdate } from "../context/CartContext";
+import { CartProvider, shouldApplyCartUpdate, useCart } from "../context/CartContext";
 import { CartPanel } from "../components/cart/CartPanel";
 import { DishCard } from "../components/chat/DishCard";
 import { setStoredToken } from "../lib/apiClient";
@@ -390,6 +390,117 @@ describe("Interactive CartPanel & DishCard", () => {
     await waitFor(() => {
       expect(approveSpy).toHaveBeenCalledTimes(1);
       expect(screen.getByText("Budget increase approved")).toBeInTheDocument();
+    });
+  });
+
+  it("preserves staged budget approval on background empty-cart refresh, clears on stale cart version, and isolates across conversation switches", async () => {
+    setStoredToken("valid-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/profile")) {
+          return new Response(JSON.stringify(profilePayload), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/cart")) {
+          return new Response(JSON.stringify(emptyCart), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response("Not found", { status: 404 });
+      })
+    );
+
+    function Harness() {
+      const {
+        pendingBudgetApproval,
+        stageExternalBudgetApproval,
+        refreshCart,
+        applyAuthoritativeCart,
+        setActiveConversationId,
+      } = useCart();
+      return (
+        <div>
+          <span data-testid="status">
+            {pendingBudgetApproval ? `PENDING:${pendingBudgetApproval.projectedTotal}` : "NONE"}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveConversationId("conv-A");
+              stageExternalBudgetApproval({
+                cartId: "cart-1",
+                cartVersion: 2,
+                budgetLimit: 500,
+                originalProfileBudget: 500,
+                projectedTotal: 1360,
+                extraAmount: 860,
+                dishName: "Masala Dosa",
+                pendingAction: {
+                  action: "add_item",
+                  dish_id: "D0011",
+                  restaurant_id: "R001",
+                  quantity: 5,
+                },
+              });
+            }}
+          >
+            Stage
+          </button>
+          <button type="button" onClick={() => void refreshCart("conv-A")}>
+            RefreshEmpty
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              applyAuthoritativeCart({ ...sampleCart, cart_version: 3 })
+            }
+          >
+            BumpVersion
+          </button>
+          <button type="button" onClick={() => setActiveConversationId("conv-B")}>
+            SwitchConv
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <CartProvider>
+          <Harness />
+        </CartProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("NONE");
+    });
+
+    // 1. Background empty-cart refresh does NOT clear staged pending approval
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    expect(screen.getByTestId("status")).toHaveTextContent("PENDING:1360");
+    fireEvent.click(screen.getByRole("button", { name: "RefreshEmpty" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("PENDING:1360");
+    });
+
+    // 2. Stale cart version bump clears staged pending approval
+    fireEvent.click(screen.getByRole("button", { name: "BumpVersion" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("NONE");
+    });
+
+    // 3. Conversation switch clears staged pending approval so it cannot leak
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    expect(screen.getByTestId("status")).toHaveTextContent("PENDING:1360");
+    fireEvent.click(screen.getByRole("button", { name: "SwitchConv" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("NONE");
     });
   });
 });

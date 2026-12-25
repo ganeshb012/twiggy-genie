@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Loader2, Square, Volume2 } from "lucide-react";
 import { Alert } from "../ui/Alert";
 import { OrderTrackingCard } from "../orders/OrderTrackingCard";
 import { ConfirmationNotice } from "./ConfirmationNotice";
@@ -7,7 +7,35 @@ import { DishCard } from "./DishCard";
 import { MarkdownText } from "./MarkdownText";
 import { RestaurantCard } from "./RestaurantCard";
 import { ToolActivityRow } from "./ToolActivityRow";
+import { api } from "../../lib/apiClient";
 import type { ChatTurnMessage, MCPRestaurantItem } from "../../types/chat";
+
+function pickBestVoice(
+  voices: SpeechSynthesisVoice[],
+  targetLang: string
+): SpeechSynthesisVoice | null {
+  if (voices.length === 0) return null;
+  const norm = (v: string) => v.toLowerCase().replace("_", "-");
+  const target = norm(targetLang);
+
+  const byExact = voices.find((v) => norm(v.lang) === target);
+  if (byExact) return byExact;
+
+  const primary = target.split("-")[0];
+  const byPrimary = voices.find((v) => norm(v.lang).startsWith(`${primary}-`) || norm(v.lang) === primary);
+  if (byPrimary) return byPrimary;
+
+  // For Marathi Devanagari text, a Hindi Devanagari voice reads naturally if mr-IN isn't installed
+  if (primary === "mr") {
+    const hiVoice = voices.find((v) => norm(v.lang).startsWith("hi"));
+    if (hiVoice) return hiVoice;
+  }
+
+  const enIn = voices.find((v) => norm(v.lang) === "en-in");
+  if (enIn) return enIn;
+
+  return null;
+}
 
 const INITIAL_CARD_LIMIT = 6;
 
@@ -24,6 +52,83 @@ export function ChatMessageItem({
 }: ChatMessageItemProps) {
   const [showAllRestaurants, setShowAllRestaurants] = useState(false);
   const [showAllDishes, setShowAllDishes] = useState(false);
+  const [ttsState, setTtsState] = useState<"idle" | "preparing" | "speaking">("idle");
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (
+        utteranceRef.current &&
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window
+      ) {
+        window.speechSynthesis.cancel();
+        utteranceRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleStopSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    utteranceRef.current = null;
+    setTtsState("idle");
+  };
+
+  const handleListen = async () => {
+    if (ttsState === "speaking") {
+      handleStopSpeech();
+      return;
+    }
+    if (ttsState === "preparing" || !message.content.trim()) return;
+
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setTtsNotice("Speech playback is not supported in this browser.");
+      return;
+    }
+
+    setTtsNotice(null);
+    setTtsState("preparing");
+
+    try {
+      const prepared = await api.voice.prepareSpeech(message.content);
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const voices = synth.getVoices();
+      const chosen = pickBestVoice(voices, prepared.lang);
+
+      const utterance = new SpeechSynthesisUtterance(prepared.spoken_text);
+      utterance.lang = prepared.lang;
+      if (chosen) {
+        utterance.voice = chosen;
+        utterance.lang = chosen.lang;
+      } else if (prepared.lang !== "en-IN") {
+        setTtsNotice(
+          `No native ${prepared.lang} voice is installed in this browser; pronunciation may vary.`
+        );
+      }
+
+      utterance.rate = 0.98;
+      utterance.onend = () => {
+        utteranceRef.current = null;
+        setTtsState("idle");
+      };
+      utterance.onerror = () => {
+        utteranceRef.current = null;
+        setTtsState("idle");
+      };
+
+      utteranceRef.current = utterance;
+      setTtsState("speaking");
+      synth.speak(utterance);
+    } catch {
+      setTtsState("idle");
+      setTtsNotice("Could not prepare speech playback right now.");
+    }
+  };
 
   if (message.role === "user") {
     return (
@@ -183,6 +288,38 @@ export function ChatMessageItem({
         <Alert variant="error" title="Could not complete request">
           {message.error.message}
         </Alert>
+      )}
+
+      {!message.isStreaming && message.content.trim() && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={ttsState === "preparing"}
+            onClick={() => void handleListen()}
+            aria-label={ttsState === "speaking" ? "Stop playback" : "Listen to response"}
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border bg-ivory/60 text-[11.5px] font-medium text-ink-secondary hover:text-forest hover:border-forest/30 hover:bg-forest-soft disabled:opacity-60 cursor-pointer"
+          >
+            {ttsState === "preparing" ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                Preparing…
+              </>
+            ) : ttsState === "speaking" ? (
+              <>
+                <Square className="h-2.5 w-2.5 fill-current text-forest" aria-hidden="true" />
+                Stop
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Listen
+              </>
+            )}
+          </button>
+          {ttsNotice && (
+            <span className="text-[11px] text-ink-tertiary">{ttsNotice}</span>
+          )}
+        </div>
       )}
     </article>
   );

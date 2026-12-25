@@ -51,6 +51,7 @@ interface CartContextValue {
   clearError: () => void;
   clearBudgetApprovedNotice: () => void;
   dismissBudgetApproval: () => void;
+  stageExternalBudgetApproval: (staged: StagedBudgetApproval) => void;
   approveBudgetIncrease: () => Promise<boolean>;
   isDishPending: (dishId: string) => boolean;
   getItemQuantity: (dishId: string) => number;
@@ -147,7 +148,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const mutationEpochRef = useRef(0);
 
   const setActiveConversationId = useCallback((convId: string | null) => {
-    activeConversationIdRef.current = convId;
+    if (convId !== activeConversationIdRef.current) {
+      activeConversationIdRef.current = convId;
+      setPendingBudgetApproval(null);
+      setBudgetApprovedNotice(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -173,8 +178,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
       cartRef.current = incoming;
       setCart(incoming);
       if (!incoming.cart_id || incoming.items.length === 0) {
-        setPendingBudgetApproval(null);
+        if (options?.force) {
+          setPendingBudgetApproval(null);
+        }
         setBudgetApprovedNotice(null);
+      } else {
+        setPendingBudgetApproval((prev) => {
+          if (!prev) return null;
+          if (
+            prev.cartId === incoming.cart_id &&
+            incoming.cart_version !== prev.cartVersion
+          ) {
+            return null;
+          }
+          return prev;
+        });
       }
       return true;
     },
@@ -204,7 +222,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (mutationEpochRef.current !== startEpoch) {
         return;
       }
-      applyAuthoritativeCart(latest, { force: !latest.cart_id || !cartRef.current });
+      applyAuthoritativeCart(latest, { force: !cartRef.current });
       setError((prev) => (prev?.code === "LOAD_ERROR" ? null : prev));
     } catch (err: unknown) {
       if (mutationEpochRef.current !== startEpoch) {
@@ -473,6 +491,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const stageExternalBudgetApproval = useCallback((staged: StagedBudgetApproval) => {
+    setBudgetApprovedNotice(null);
+    setError(null);
+    setPendingBudgetApproval(staged);
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
   const clearBudgetApprovedNotice = useCallback(() => setBudgetApprovedNotice(null), []);
 
@@ -510,6 +534,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       clearError,
       clearBudgetApprovedNotice,
       dismissBudgetApproval,
+      stageExternalBudgetApproval,
       approveBudgetIncrease,
       isDishPending,
       getItemQuantity,
@@ -534,6 +559,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       clearError,
       clearBudgetApprovedNotice,
       dismissBudgetApproval,
+      stageExternalBudgetApproval,
       approveBudgetIncrease,
       isDishPending,
       getItemQuantity,

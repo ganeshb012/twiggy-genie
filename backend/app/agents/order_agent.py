@@ -138,6 +138,117 @@ async def _stream_or_invoke_llm(
     return msg, False
 
 
+def _stage_pending_budget_approval(
+    *,
+    db_factory: Any,
+    user_id: str,
+    tool_name: str,
+    enforced_args: dict[str, Any],
+    explicit_budget: float | None,
+) -> dict[str, Any] | None:
+    """Compute authoritative projected total & stage a pending budget approval."""
+    if db_factory is None or explicit_budget is None:
+        return None
+    from decimal import Decimal
+    from backend.app.models.catalogue import Dish
+    from backend.app.models.user import UserProfile
+    from backend.app.schemas.cart import CartAddItemRequest, CartUpdateItemRequest
+    from backend.app.services.cart import (
+        CartServiceError,
+        _query_active_cart,
+        add_item_to_cart,
+        build_cart_response,
+        update_cart_item,
+    )
+
+    dish_id = str(enforced_args.get("dish_id") or "").strip()
+    if not dish_id:
+        return None
+    try:
+        qty = int(enforced_args.get("quantity") or 1)
+    except (TypeError, ValueError):
+        qty = 1
+    rest_id = enforced_args.get("restaurant_id")
+
+    with db_factory() as db:
+        profile = db.query(UserProfile).filter(UserProfile.user_id == user_id).first()
+        if profile is None:
+            return None
+        cart = _query_active_cart(db, user_id)
+        cur_resp = build_cart_response(db, profile, cart)
+        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        dish_name = dish.name if dish is not None else dish_id
+
+        # Compute authoritative projected total without mutating the DB cart first.
+        from backend.app.services.cart import _compute_totals, _money
+
+        existing_qty = 0
+        other_pairs: list[tuple[Decimal, int]] = []
+        if cart is not None and cart.items:
+            same_rest = (
+                cart.restaurant_id is None
+                or (rest_id and str(rest_id).strip() == cart.restaurant_id)
+                or (dish is not None and dish.restaurant_id == cart.restaurant_id)
+            )
+            if same_rest:
+                for ci in cart.items:
+                    ci_dish = ci.dish or db.get(Dish, ci.dish_id)
+                    unit = _money(ci_dish.price if ci_dish else ci.unit_price)
+                    if ci.dish_id == dish_id:
+                        existing_qty = ci.quantity
+                    else:
+                        other_pairs.append((unit, ci.quantity))
+
+        limit_val = float(explicit_budget)
+        if dish is None:
+            return None
+        target_qty = (existing_qty + qty) if tool_name == "add_to_cart" else qty
+        other_pairs.append((_money(dish.price), target_qty))
+        _, _, _, projected_dec = _compute_totals(other_pairs)
+        projected_total = float(projected_dec)
+        if projected_total <= limit_val:
+            return None
+
+        # Ensure an active cart row exists (when user started from an empty cart)
+        # so approve_cart_budget can bind strictly to cart_id & cart_version.
+        cart_id = cur_resp.cart_id
+        cart_version = cur_resp.cart_version
+        if not cart_id:
+            from backend.app.models.cart import Cart
+
+            existing_cart = _query_active_cart(db, user_id)
+            if existing_cart is not None:
+                cart_id = existing_cart.id
+                cart_version = existing_cart.version
+            else:
+                new_cart = Cart(user_id=user_id, status="active", version=1)
+                db.add(new_cart)
+                db.commit()
+                db.refresh(new_cart)
+                cart_id = new_cart.id
+                cart_version = new_cart.version
+
+        extra_amount = round(projected_total - limit_val, 2)
+        orig_profile = (
+            float(profile.default_budget)
+            if profile.default_budget is not None
+            else None
+        )
+        return {
+            "cart_id": cart_id,
+            "cart_version": cart_version,
+            "action": "update_item" if tool_name == "update_cart_item" else "add_item",
+            "dish_id": dish_id,
+            "dish_name": dish_name,
+            "restaurant_id": str(rest_id).strip() if rest_id else (dish.restaurant_id if dish else None),
+            "quantity": qty,
+            "budget_limit": round(limit_val, 2),
+            "original_profile_budget": round(orig_profile, 2) if orig_profile is not None else None,
+            "projected_total": round(projected_total, 2),
+            "extra_amount": extra_amount,
+        }
+
+
 def _build_order_agent_graph(
     *,
     mcp_client: AuthenticatedMCPClient,
@@ -145,6 +256,7 @@ def _build_order_agent_graph(
     tool_schemas: list[dict[str, Any]],
     confirmation_store: Any,
     memory: Any | None = None,
+    db_factory: Any | None = None,
     captured_catalogue: list[dict[str, Any]] | None = None,
     captured_tracking: list[dict[str, Any]] | None = None,
     on_event: Any | None = None,
@@ -260,18 +372,61 @@ def _build_order_agent_graph(
                 tool_messages.append(ToolMessage(content=json.dumps(envelope), tool_call_id=call_id))
                 continue
             except MCPClientError as exc:
+                err_str = str(exc)
+                if (
+                    "EXPLICIT_BUDGET_EXCEEDED" in err_str
+                    and name in {"add_to_cart", "update_cart_item"}
+                    and memory is not None
+                ):
+                    staged = _stage_pending_budget_approval(
+                        db_factory=db_factory,
+                        user_id=user_id,
+                        tool_name=name,
+                        enforced_args=enforced_args,
+                        explicit_budget=explicit_budget,
+                    )
+                    if staged is not None:
+                        memory.pending_budget_approval = staged
+                        await _emit(
+                            on_event,
+                            "tool_completed",
+                            {"tool": name, "ok": False, "error_code": "EXPLICIT_BUDGET_EXCEEDED"},
+                        )
+                        await _emit(
+                            on_event,
+                            "budget_approval_required",
+                            staged,
+                        )
+                        envelope = {
+                            "untrusted_tool_data": True,
+                            "ok": False,
+                            "error_code": "BUDGET_APPROVAL_PENDING",
+                            "message": (
+                                f"Adding {staged['quantity']}x {staged['dish_name']} brings the order total "
+                                f"to ₹{staged['projected_total']:g}, which is ₹{staged['extra_amount']:g} over "
+                                f"the current ₹{staged['budget_limit']:g} budget. "
+                                "An interactive budget approval card is now shown to the user. "
+                                "Do NOT call clear_cart, do NOT modify quantities, and do NOT retry "
+                                "add_to_cart/update_cart_item in this turn. Briefly ask the user if they "
+                                "want to approve the extra amount or adjust their cart."
+                            ),
+                        }
+                        trace.append({"tool": name, "args": enforced_args, "ok": False, "error": "EXPLICIT_BUDGET_EXCEEDED"})
+                        tool_messages.append(ToolMessage(content=json.dumps(envelope), tool_call_id=call_id))
+                        continue
+
                 await _emit(
                     on_event,
                     "tool_completed",
-                    {"tool": name, "ok": False, "error_code": "MCP_TOOL_ERROR", "message": str(exc)},
+                    {"tool": name, "ok": False, "error_code": "MCP_TOOL_ERROR", "message": err_str},
                 )
                 envelope = {
                     "untrusted_tool_data": True,
                     "ok": False,
                     "error_code": "MCP_TOOL_ERROR",
-                    "message": str(exc),
+                    "message": err_str,
                 }
-                trace.append({"tool": name, "args": enforced_args, "ok": False, "error": str(exc)})
+                trace.append({"tool": name, "args": enforced_args, "ok": False, "error": err_str})
                 tool_messages.append(ToolMessage(content=json.dumps(envelope), tool_call_id=call_id))
                 continue
 
@@ -860,6 +1015,128 @@ async def run_order_agent_turn(
     else:
         hints = update_memory_from_user_message(conv_memory, user_message)
 
+    # ---- DETERMINISTIC PENDING BUDGET APPROVAL GATE (runs BEFORE invoking LLM) ----
+    pending_budget = conv_memory.pending_budget_approval
+    if isinstance(pending_budget, dict) and active_db_factory is not None:
+        b_decision = classify_confirmation_reply(user_message)
+        if b_decision == "reject":
+            conv_memory.pending_budget_approval = None
+            with active_db_factory() as db:
+                save_conversation_memory(db, user_id, conversation_id, conv_memory)
+            reject_msg = (
+                "No problem — I kept your budget and cart unchanged. "
+                "You can adjust quantities or pick another dish anytime."
+            )
+            await _emit(on_event, "text_delta", {"delta": reject_msg})
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text=reject_msg,
+                    status="ok",
+                )
+            )
+        if b_decision == "approve":
+            from decimal import Decimal
+            from backend.app.models.user import UserProfile
+            from backend.app.schemas.cart import (
+                CartBudgetApprovalRequest,
+                PendingBudgetCartAction,
+            )
+            from backend.app.services.cart import CartServiceError, approve_cart_budget
+
+            try:
+                p_cart_id = str(pending_budget.get("cart_id") or "")
+                p_cart_version = int(pending_budget.get("cart_version") or 0)
+                p_total = Decimal(str(pending_budget.get("projected_total") or "0"))
+                p_action = PendingBudgetCartAction(
+                    action="update_item" if pending_budget.get("action") == "update_item" else "add_item",
+                    dish_id=str(pending_budget.get("dish_id") or ""),
+                    restaurant_id=pending_budget.get("restaurant_id"),
+                    quantity=int(pending_budget.get("quantity") or 1),
+                )
+                with active_db_factory() as db:
+                    prof = db.query(UserProfile).filter(UserProfile.user_id == user_id).first()
+                    if prof is None:
+                        raise CartServiceError(
+                            status_code=404,
+                            error_code="PROFILE_NOT_FOUND",
+                            message="User profile not found.",
+                        )
+                    updated_cart = approve_cart_budget(
+                        db,
+                        prof,
+                        CartBudgetApprovalRequest(
+                            cart_id=p_cart_id,
+                            cart_version=p_cart_version,
+                            approved_total=float(p_total),
+                            pending_action=p_action,
+                            conversation_id=conversation_id,
+                        ),
+                    )
+                    approved_val = float(updated_cart.total)
+                    if conv_memory.explicit_budget is None or approved_val > conv_memory.explicit_budget:
+                        conv_memory.explicit_budget = approved_val
+                    conv_memory.pending_budget_approval = None
+                    save_conversation_memory(db, user_id, conversation_id, conv_memory)
+                    cart_payload = updated_cart.model_dump(mode="json")
+
+                await _emit(
+                    on_event,
+                    "cart_updated",
+                    {"tool": "approve_budget", "cart": cart_payload},
+                )
+                dish_label = str(pending_budget.get("dish_name") or p_action.dish_id)
+                ok_msg = (
+                    f"Budget increase approved for this order only (₹{float(p_total):g}). "
+                    f"{p_action.quantity} × {dish_label} is now in your cart "
+                    f"(Total: ₹{float(updated_cart.total):g}). "
+                    "Your saved profile budget was not changed, and no order has been placed yet. "
+                    "Review your cart whenever you're ready to proceed."
+                )
+                await _emit(on_event, "text_delta", {"delta": ok_msg})
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=ok_msg,
+                        status="ok",
+                        enforced_budget=conv_memory.explicit_budget,
+                        tool_trace=[{"tool": "approve_budget", "args": {"approved_total": float(p_total)}, "ok": True}],
+                    )
+                )
+            except CartServiceError as exc:
+                conv_memory.pending_budget_approval = None
+                with active_db_factory() as db:
+                    save_conversation_memory(db, user_id, conversation_id, conv_memory)
+                err_msg = (
+                    f"Could not apply the budget approval: {exc.message} "
+                    "Your cart was not cleared — please try again with the latest cart."
+                )
+                await _emit(on_event, "text_delta", {"delta": err_msg})
+                return _finish(
+                    OrderAgentTurnResult(
+                        response_text=err_msg,
+                        status="error",
+                        error=exc.error_code,
+                    )
+                )
+        # Ambiguous reply while pending budget approval exists -> do NOT silently approve or clear cart!
+        extra_amt = float(pending_budget.get("extra_amount") or 0)
+        proj_amt = float(pending_budget.get("projected_total") or 0)
+        lim_amt = float(pending_budget.get("budget_limit") or 0)
+        dish_label = str(pending_budget.get("dish_name") or "this item")
+        await _emit(on_event, "budget_approval_required", dict(pending_budget))
+        clarify_msg = (
+            f"Adding {dish_label} brings your order to ₹{proj_amt:g}, which is "
+            f"₹{extra_amt:g} over your ₹{lim_amt:g} budget. "
+            "Please approve the extra amount (button above or reply yes) or say cancel to keep your cart unchanged."
+        )
+        await _emit(on_event, "text_delta", {"delta": clarify_msg})
+        return _finish(
+            OrderAgentTurnResult(
+                response_text=clarify_msg,
+                status="ok",
+                enforced_budget=conv_memory.explicit_budget,
+            )
+        )
+
     # ---- NORMAL LANGGRAPH TURN (LLM NEVER RECEIVES place_order!) ----
     discovered = await client.discover_tools(bearer_token)
     llm_tools = [t for t in discovered if t.name in ALLOWED_PHASE_4B2_LLM_TOOLS]
@@ -881,6 +1158,7 @@ async def run_order_agent_turn(
         tool_schemas=tool_schemas,
         confirmation_store=confirmation_store,
         memory=conv_memory,
+        db_factory=active_db_factory,
         captured_catalogue=captured_catalogue,
         captured_tracking=captured_tracking,
         on_event=on_event,

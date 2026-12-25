@@ -82,6 +82,7 @@ export function WorkspacePage() {
     refreshCart,
     setActiveConversationId,
     clearBudgetApprovedNotice,
+    stageExternalBudgetApproval,
   } = useCart();
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -468,6 +469,50 @@ export function WorkspacePage() {
               return;
             }
 
+            if (event === "budget_approval_required") {
+              const cartId = typeof payload.cart_id === "string" ? payload.cart_id : "";
+              const cartVersion = Number(payload.cart_version);
+              const budgetLimit = Number(payload.budget_limit);
+              const projectedTotal = Number(payload.projected_total);
+              const extraAmount = Number(payload.extra_amount);
+              const dishId = typeof payload.dish_id === "string" ? payload.dish_id : "";
+              const quantity = Number(payload.quantity) || 1;
+              if (
+                cartId &&
+                dishId &&
+                Number.isFinite(cartVersion) &&
+                Number.isFinite(budgetLimit) &&
+                Number.isFinite(projectedTotal) &&
+                Number.isFinite(extraAmount)
+              ) {
+                stageExternalBudgetApproval({
+                  cartId,
+                  cartVersion,
+                  budgetLimit,
+                  originalProfileBudget:
+                    payload.original_profile_budget !== null &&
+                    payload.original_profile_budget !== undefined &&
+                    Number.isFinite(Number(payload.original_profile_budget))
+                      ? Number(payload.original_profile_budget)
+                      : null,
+                  projectedTotal,
+                  extraAmount,
+                  dishName:
+                    typeof payload.dish_name === "string" ? payload.dish_name : undefined,
+                  pendingAction: {
+                    action: payload.action === "update_item" ? "update_item" : "add_item",
+                    dish_id: dishId,
+                    restaurant_id:
+                      typeof payload.restaurant_id === "string"
+                        ? payload.restaurant_id
+                        : undefined,
+                    quantity,
+                  },
+                });
+              }
+              return;
+            }
+
             if (event === "order_placed") {
               const order =
                 payload.order && typeof payload.order === "object"
@@ -546,7 +591,7 @@ export function WorkspacePage() {
         updateAssistant((m) => ({ ...m, isStreaming: false }));
       }
     },
-    [applyAuthoritativeCart, conversationId, isStreaming, logout, navigate, refreshCart, token]
+    [applyAuthoritativeCart, conversationId, isStreaming, logout, navigate, refreshCart, stageExternalBudgetApproval, token]
   );
 
   const handleViewMenu = useCallback(
@@ -713,6 +758,7 @@ export function WorkspacePage() {
                 onSubmit={(msg) => void sendMessage(msg)}
                 onStop={handleStopStreaming}
                 isStreaming={isStreaming}
+                conversationId={conversationId ?? null}
               />
             </div>
           </div>

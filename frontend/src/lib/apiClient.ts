@@ -321,6 +321,76 @@ export const api = {
       }),
   },
 
+  voice: {
+    transcribe: async (
+      audioBlob: Blob,
+      conversationId?: string | null
+    ): Promise<{
+      transcript: string;
+      detected_language: string;
+      script: string;
+      empty: boolean;
+    }> => {
+      const form = new FormData();
+      const mime = (audioBlob.type || "audio/webm").split(";")[0].trim() || "audio/webm";
+      const ext = mime.includes("wav")
+        ? "wav"
+        : mime.includes("ogg")
+          ? "ogg"
+          : mime.includes("mp4") || mime.includes("m4a")
+            ? "m4a"
+            : mime.includes("mpeg") || mime.includes("mp3")
+              ? "mp3"
+              : "webm";
+      form.append("audio", audioBlob, `recording.${ext}`);
+      if (conversationId) {
+        form.append("conversation_id", conversationId);
+      }
+      const token = getStoredToken();
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`${API_BASE_URL}/api/voice/transcribe`, {
+        method: "POST",
+        headers,
+        body: form,
+      });
+      const text = await res.text();
+      let payload: unknown = null;
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          payload = null;
+        }
+      }
+      if (!res.ok) {
+        const parsed = extractErrorDetail(payload, `Request failed (${res.status})`);
+        if (res.status === 401) {
+          onUnauthorizedHandler?.();
+        }
+        throw new ApiError(parsed.message, res.status, parsed.code, parsed.details);
+      }
+      return payload as {
+        transcript: string;
+        detected_language: string;
+        script: string;
+        empty: boolean;
+      };
+    },
+    prepareSpeech: (text: string) =>
+      apiRequest<{
+        spoken_text: string;
+        lang: string;
+        detected_language: string;
+        transliterated: boolean;
+      }>("/api/voice/prepare-speech", {
+        method: "POST",
+        body: { text },
+      }),
+  },
+
   orders: {
     list: (page = 1, pageSize = 20, status?: string) => {
       const params = new URLSearchParams({
