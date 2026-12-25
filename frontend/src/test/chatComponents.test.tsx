@@ -5,16 +5,34 @@ import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
 import type { ChatTurnMessage } from "../types/chat";
 
 describe("ChatMessageItem", () => {
-  it("renders assistant text safely without executing HTML", () => {
+  it("renders assistant Markdown (headings, lists, emphasis, code) safely without executing HTML", () => {
     const msg: ChatTurnMessage = {
       id: "m1",
       role: "assistant",
-      content: 'Try <script>window.__xss=1</script><b>Masala Dosa</b>',
+      content: [
+        "## Top Picks",
+        "",
+        "Try **Masala Dosa** or *Idli* (`D0011`).",
+        "",
+        "- Fast delivery",
+        "- Mild spice",
+        "",
+        "1. Add to cart",
+        "2. Preview order",
+        "",
+        "Raw: <script>window.__xss=1</script><b>safe</b>",
+      ].join("\n"),
       createdAt: "2026-12-25T00:00:00Z",
     };
 
-    render(<ChatMessageItem message={msg} onViewMenu={vi.fn()} />);
+    const { container } = render(<ChatMessageItem message={msg} onViewMenu={vi.fn()} />);
 
+    expect(screen.getByRole("heading", { name: "Top Picks" })).toBeInTheDocument();
+    expect(screen.getByText("Masala Dosa").tagName).toBe("STRONG");
+    expect(screen.getByText("Idli").tagName).toBe("EM");
+    expect(screen.getByText("D0011").tagName).toBe("CODE");
+    expect(container.querySelectorAll("ul li")).toHaveLength(2);
+    expect(container.querySelectorAll("ol li")).toHaveLength(2);
     expect(screen.getByText(/<script>window\.__xss=1<\/script>/)).toBeInTheDocument();
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
   });

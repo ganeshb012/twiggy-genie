@@ -31,7 +31,8 @@ export function createSSEParser(onFrame: (frame: ParsedSSEFrame) => void) {
       if (line.startsWith("event:")) {
         eventName = line.slice(6).trim();
       } else if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
+        const raw = line.slice(5);
+        dataLines.push(raw.startsWith(" ") ? raw.slice(1) : raw);
       }
     }
 

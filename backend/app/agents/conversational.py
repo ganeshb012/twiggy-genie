@@ -59,7 +59,7 @@ class AgentTurnResult:
     messages: list[BaseMessage] = field(default_factory=list)
 
 
-def _extract_text(content: Any) -> str:
+def _extract_text(content: Any, *, preserve_whitespace: bool = False) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -69,8 +69,11 @@ def _extract_text(content: Any) -> str:
                 parts.append(str(item["text"]))
             elif isinstance(item, str):
                 parts.append(item)
+        if preserve_whitespace:
+            return "".join(parts)
         return "\n".join(parts).strip()
-    return str(content or "").strip()
+    text = str(content or "")
+    return text if preserve_whitespace else text.strip()
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:

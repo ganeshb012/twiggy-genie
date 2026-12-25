@@ -328,3 +328,14 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - Backend SSE regression tests (`test_phase4d1_streaming.py`, `test_phase4d2_order_stream.py`): **4 passed in `4.52s`** (including `test_sse_emits_structured_catalogue_results`).
 - **Live Gemini + Neon + MCP SSE Check:** `turn_started` → `search_restaurants` → `get_menu (R047)` → **56 incremental `text_delta` chunks** (`FIRST_DELTA +12.193s`, `TOTAL +17.384s`) → `done`. Synthetic eval user cleaned up.
 - **Note:** Restart any running `uvicorn` instance without `--reload` so the new `catalogue_results` SSE event is active live. Full interactive cart/checkout/tracking UI belongs to Phase 5C.
+
+### Phase 5B Final UI & Regression Corrections (Verified)
+- **Manual browser verification (completed):** Confirmed restaurant discovery, menu browsing, cart addition, order preview, explicit confirmation, and simulated order placement end-to-end.
+- **SSE joined-word fix:** Root cause in `backend/app/agents/conversational.py` (`_extract_text` called `"\n".join(parts).strip()` on Gemini's list-of-dict `AIMessageChunk` payloads, stripping leading/trailing spaces). Added `preserve_whitespace=True` and wired it inside `_stream_or_invoke_llm()` in `backend/app/agents/order_agent.py`.
+- **Safe Markdown rendering:** Added pure-React `frontend/src/components/chat/MarkdownText.tsx` (headings, ordered/unordered lists, `**bold**`, `*italic*`, inline code; zero `dangerouslySetInnerHTML`, zero raw HTML execution).
+- **Reduced prose/card repetition:** Added concise response-style guidance in `backend/app/agents/prompts.py` when structured restaurant/dish cards are shown.
+- **Final Verification Counts:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `11.47s` (`dist/assets/index-DFauxIOV.js` `336.59 kB` / `104.78 kB` gzip, `dist/assets/index-BURFL01i.css` `29.98 kB` / `6.18 kB` gzip).
+  - `npm test` (Vitest + RTL): **3 test files passed, 11/11 tests passed**.
+  - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in 122.77s**.

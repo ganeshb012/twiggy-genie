@@ -166,4 +166,37 @@ describe("streamChatTurn error handling", () => {
       "done",
     ]);
   });
+
+  it("preserves exact leading and trailing whitespace across text_delta chunks", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          makeStream([
+            'event: text_delta\ndata: {"delta":"Here are open vegetarian"}\n\n',
+            'event: text_delta\ndata: {"delta":" restaurants"}\n\n',
+            'event: text_delta\ndata: {"delta":" at Coastal Point 47"}\n\n',
+            'event: text_delta\ndata: {"delta":"."}\n\n',
+            'event: done\ndata: {"status":"ok"}\n\n',
+          ]),
+          { status: 200, headers: { "Content-Type": "text/event-stream" } }
+        )
+      )
+    );
+
+    let assembled = "";
+    await streamChatTurn({
+      conversationId: "c1",
+      message: "Find veg food",
+      clientRequestId: "req-ws-1234",
+      token: "tok",
+      onEvent: (f) => {
+        if (f.event === "text_delta") {
+          assembled += String((f.data as { delta: string }).delta);
+        }
+      },
+    });
+
+    expect(assembled).toBe("Here are open vegetarian restaurants at Coastal Point 47.");
+  });
 });

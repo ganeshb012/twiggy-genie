@@ -217,3 +217,17 @@ This file records actual AI-assisted engineering work performed during developme
   - Backend SSE pytest (`test_phase4d1_streaming.py`, `test_phase4d2_order_stream.py`): **4 passed in `4.52s`**.
   - Live Gemini + Neon + MCP SSE smoke test: `turn_started` → `search_restaurants` → `get_menu (R047)` → **56 `text_delta` chunks** (`FIRST_DELTA +12.193s`, `TOTAL +17.384s`) → `done`; synthetic user cleaned up.
 - **Limitations:** Pre-existing `uvicorn` on port `8000` needs a restart to emit `catalogue_results` live. Chrome remote debugging was not enabled so automated browser screenshots could not be captured. Interactive cart/checkout/tracking UI belongs to Phase 5C.
+
+### Phase 5B Final UI & Regression Corrections (2026-12-25)
+- **Manual browser verification confirmed:** Restaurant discovery, menu browsing, cart addition, order preview, explicit confirmation, and simulated order placement all succeeded manually.
+- **Root-cause bug fix (joined words during streaming):** `_extract_text()` in `backend/app/agents/conversational.py` called `"\n".join(parts).strip()` on Gemini's list-of-dict `AIMessageChunk.content`, stripping leading/trailing spaces from every streamed chunk. Added `preserve_whitespace: bool = False` and used it in `_stream_or_invoke_llm()` (`order_agent.py`). Updated SSE parser `data:` line stripping in `frontend/src/lib/sseClient.ts` to match the SSE spec (`startsWith(" ") ? slice(1) : raw`).
+- **Safe Markdown & card/prose polish:** Created `frontend/src/components/chat/MarkdownText.tsx` (pure React elements, zero `dangerouslySetInnerHTML`), wired it into `ChatMessageItem.tsx`, and added concise card-companion guidance in `backend/app/agents/prompts.py`.
+- **Regression tests added:**
+  - `backend/tests/test_phase4d1_streaming.py::test_sse_preserves_whitespace_for_list_content_chunks`
+  - `frontend/src/test/sseClient.test.ts` whitespace preservation across `text_delta` chunks
+  - `frontend/src/test/chatComponents.test.tsx` Markdown headings, lists, emphasis, code, and XSS immunity
+- **Final Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `11.47s` (`dist/assets/index-DFauxIOV.js` `336.59 kB` / `104.78 kB` gzip).
+  - `npm test`: **3 test files, 11 passed in `17.04s`**.
+  - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in `122.77s`**.

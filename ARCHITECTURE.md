@@ -154,7 +154,8 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Backend Extension (backward-compatible):** Added `catalogue_results` to `SSEEventType` (`backend/app/schemas/chat.py`) and emitted sanitized allowlisted MCP outputs (`search_restaurants`, `get_menu`) directly from `order_agent.py` after `tool_completed`.
 - **Frontend SSE Layer:** `src/lib/sseClient.ts` (`createSSEParser`, `streamChatTurn`, `getFriendlyToolLabel`) parses incremental UTF-8 SSE frames without buffering entire responses or retrying uncertain mutations.
 - **Chat Components:** `src/components/chat/{EmptyChatScreen,ChatComposer,ChatMessageItem,ToolActivityRow,RestaurantCard,DishCard,ConfirmationNotice}.tsx` integrated into `WorkspacePage.tsx` with smart auto-scroll and persistent conversation switching.
-- **Testing:** Vitest + React Testing Library configured (`vitest.config.ts`, `src/test/setup.ts`) covering SSE chunk/UTF-8 parsing, HTTP error handling, safe rendering, cards/actions, auth redirect, and conversation switching.
+- **Testing:** Vitest + React Testing Library configured (`vitest.config.ts`, `src/test/setup.ts`) covering SSE chunk/UTF-8/whitespace parsing, HTTP error handling, safe Markdown rendering, cards/actions, auth redirect, and conversation switching.
+- **Final Corrections:** `MarkdownText.tsx` renders headings, lists, emphasis, and inline code as pure React elements (no raw HTML). `_extract_text(..., preserve_whitespace=True)` in `conversational.py` + `order_agent.py` preserves leading/trailing spaces across streamed Gemini list-of-dict `AIMessageChunk` deltas.
 
 ## 3. Database Design (12 Tables)
 

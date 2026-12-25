@@ -1,6 +1,7 @@
 import { Alert } from "../ui/Alert";
 import { ConfirmationNotice } from "./ConfirmationNotice";
 import { DishCard } from "./DishCard";
+import { MarkdownText } from "./MarkdownText";
 import { RestaurantCard } from "./RestaurantCard";
 import { ToolActivityRow } from "./ToolActivityRow";
 import type { ChatTurnMessage, MCPRestaurantItem } from "../../types/chat";
@@ -53,15 +54,7 @@ export function ChatMessageItem({
       )}
 
       {message.content && (
-        <div className="text-[14.5px] leading-[1.68] text-ink whitespace-pre-wrap break-words max-w-[68ch]">
-          {message.content}
-          {message.isStreaming && (
-            <span
-              aria-hidden="true"
-              className="inline-block w-[2px] h-[1em] align-[-0.15em] ml-0.5 bg-forest animate-pulse"
-            />
-          )}
-        </div>
+        <MarkdownText content={message.content} isStreaming={message.isStreaming} />
       )}
 
       {hasRestaurants && (

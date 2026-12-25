@@ -368,3 +368,53 @@ def test_sse_emits_structured_catalogue_results(client, db_session):
         for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
             if hasattr(client.app.state, attr):
                 delattr(client.app.state, attr)
+
+
+def test_sse_preserves_whitespace_for_list_content_chunks(client, db_session):
+    """Regression test: Gemini streams list-of-dict chunks with leading/trailing spaces."""
+    tok, _uid = _new_user_token(client, city="Pune", diet="veg", budget=500)
+    hdr = {"Authorization": f"Bearer {tok}"}
+    conv_id = client.post("/api/conversations", json={"title": "Whitespace SSE"}, headers=hdr).json()["id"]
+
+    sf = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    enc_key = Fernet.generate_key().decode("utf-8")
+    store = DatabasePendingConfirmationStore(sf, enc_key, jwt_secret="jwt-secret-different")
+
+    client.app.state.chat_mcp_client = _FakeCatalogueMCP()
+    client.app.state.chat_confirmation_store = store
+    client.app.state.chat_db_factory = sf
+    client.app.state.chat_llm = _StreamingScriptedLLM(
+        [
+            [
+                AIMessageChunk(content=[{"type": "text", "text": "Here are open vegetarian"}]),
+                AIMessageChunk(content=[{"type": "text", "text": " restaurants in Pune"}]),
+                AIMessageChunk(content=[{"type": "text", "text": " — Coastal Point 47"}]),
+                AIMessageChunk(content=[{"type": "text", "text": " (R047)."}]),
+            ]
+        ]
+    )
+
+    try:
+        resp = client.post(
+            "/api/chat/stream",
+            json={
+                "conversation_id": conv_id,
+                "message": "Show veg restaurants",
+                "client_request_id": f"req-{uuid.uuid4().hex}",
+            },
+            headers=hdr,
+        )
+        assert resp.status_code == 200
+        evs = _parse_sse(resp.text)
+        deltas = [d["delta"] for e, d in evs if e == "text_delta"]
+        assert deltas == [
+            "Here are open vegetarian",
+            " restaurants in Pune",
+            " — Coastal Point 47",
+            " (R047).",
+        ]
+        assert "".join(deltas) == "Here are open vegetarian restaurants in Pune — Coastal Point 47 (R047)."
+    finally:
+        for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
+            if hasattr(client.app.state, attr):
+                delattr(client.app.state, attr)

@@ -115,7 +115,7 @@ async def _stream_or_invoke_llm(
             nonlocal merged, streamed_text
             async for chunk in llm_with_tools.astream(messages):
                 merged = chunk if merged is None else (merged + chunk)
-                delta = _extract_text(getattr(chunk, "content", ""))
+                delta = _extract_text(getattr(chunk, "content", ""), preserve_whitespace=True)
                 if delta:
                     streamed_text = True
                     await _emit(on_event, "text_delta", {"delta": delta})
@@ -128,7 +128,7 @@ async def _stream_or_invoke_llm(
             return merged, streamed_text
         return (
             AIMessage(
-                content=_extract_text(getattr(merged, "content", "")),
+                content=_extract_text(getattr(merged, "content", ""), preserve_whitespace=True),
                 tool_calls=list(getattr(merged, "tool_calls", None) or []),
             ),
             streamed_text,
