@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Clock, Flame, Loader2, Minus, Plus } from "lucide-react";
+import { Clock, Flame, Loader2, Minus, Plus, UtensilsCrossed } from "lucide-react";
 import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../lib/apiClient";
+import { getDishImage } from "../../lib/imageAssets";
 import type { MCPDishItem } from "../../types/chat";
 
 interface DishCardProps {
   dish: MCPDishItem;
+  cuisine?: string;
 }
 
 function getDietBadge(vegType: string, jainFriendly: boolean): {
@@ -40,7 +42,7 @@ function formatAllergen(raw: string): string {
   return raw.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
 
-export function DishCard({ dish }: DishCardProps) {
+export function DishCard({ dish, cuisine }: DishCardProps) {
   const {
     getItemQuantity,
     isDishPending,
@@ -52,6 +54,7 @@ export function DishCard({ dish }: DishCardProps) {
   } = useCart();
 
   const [justAdded, setJustAdded] = useState(false);
+  const [imageError, setImageError] = useState(false);
 
   const quantity = getItemQuantity(dish.id);
   const pending = isDishPending(dish.id);
@@ -61,6 +64,8 @@ export function DishCard({ dish }: DishCardProps) {
   const diet = getDietBadge(dish.veg_type, dish.jain_friendly);
   const spice = Math.max(0, Math.min(5, Math.round(dish.spice_level)));
   const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
+  const dishImage = getDishImage(dish.name, dish.veg_type, cuisine);
+  const showImage = Boolean(dishImage) && !imageError;
 
   const handleAdd = async () => {
     const ok = await addItem(
@@ -78,8 +83,30 @@ export function DishCard({ dish }: DishCardProps) {
   };
 
   return (
-    <article className="rounded-lg bg-surface border border-border p-3.5 flex flex-col justify-between gap-2.5 min-w-0 hover:border-border-strong transition-colors">
-      <div className="space-y-2 min-w-0">
+    <article className="rounded-lg bg-surface border border-border overflow-hidden flex flex-col justify-between min-w-0 hover:border-border-strong transition-colors">
+      <div className="relative aspect-[4/3] w-full bg-ivory overflow-hidden shrink-0">
+        {showImage && dishImage ? (
+          <img
+            src={dishImage.src}
+            alt={dishImage.alt}
+            loading="lazy"
+            decoding="async"
+            onError={() => setImageError(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            className="h-full w-full flex flex-col items-center justify-center gap-1 text-ink-tertiary bg-ivory"
+            aria-hidden="true"
+          >
+            <UtensilsCrossed className="h-5 w-5" strokeWidth={1.5} />
+            <span className="text-[11px]">{diet.label}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="p-3.5 flex flex-col justify-between gap-2.5 flex-1 min-w-0">
+        <div className="space-y-2 min-w-0">
         <div className="flex items-start justify-between gap-2.5 min-w-0">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -207,6 +234,7 @@ export function DishCard({ dish }: DishCardProps) {
             {dishError}
           </p>
         )}
+      </div>
       </div>
     </article>
   );

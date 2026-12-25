@@ -13,7 +13,7 @@ import {
 import { BrandMark } from "../components/ui/BrandMark";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
-import { CartPanel } from "../components/cart/CartPanel";
+import { CartPanel, type ActiveCheckoutStep } from "../components/cart/CartPanel";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import type { ConversationSummary } from "../types/api";
@@ -28,6 +28,7 @@ interface AppShellProps {
   isCreatingConversation: boolean;
   pageTitle?: string;
   onReviewOrder?: () => void;
+  activeCheckoutStep?: ActiveCheckoutStep;
   children: ReactNode;
 }
 
@@ -55,6 +56,7 @@ export function AppShell({
   isCreatingConversation,
   pageTitle = "Workspace",
   onReviewOrder,
+  activeCheckoutStep = null,
   children,
 }: AppShellProps) {
   const { profile, logout } = useAuth();
@@ -305,7 +307,10 @@ export function AppShell({
 
       {/* Desktop Right Cart Panel */}
       <aside className="hidden xl:block w-[312px] shrink-0 h-full">
-        <CartPanel onReviewOrder={onReviewOrder} />
+        <CartPanel
+          onReviewOrder={onReviewOrder}
+          activeCheckoutStep={activeCheckoutStep}
+        />
       </aside>
 
       {/* Tablet / Mobile Right Cart Drawer */}
@@ -320,6 +325,7 @@ export function AppShell({
             <CartPanel
               onCloseMobile={() => setCartOpen(false)}
               onReviewOrder={onReviewOrder}
+              activeCheckoutStep={activeCheckoutStep}
             />
           </aside>
         </div>

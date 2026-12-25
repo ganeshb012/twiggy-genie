@@ -88,6 +88,10 @@ export function ChatMessageItem({
             ))}
           </div>
 
+          <p className="text-[11px] text-ink-tertiary">
+            Representative food photography.
+          </p>
+
           {allRestaurants.length > INITIAL_CARD_LIMIT && (
             <button
               type="button"
@@ -125,9 +129,17 @@ export function ChatMessageItem({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {visibleDishes.map((dish) => (
-              <DishCard key={dish.id} dish={dish} />
+              <DishCard
+                key={dish.id}
+                dish={dish}
+                cuisine={message.menu?.restaurant.cuisine}
+              />
             ))}
           </div>
+
+          <p className="text-[11px] text-ink-tertiary">
+            Representative food photography.
+          </p>
 
           {allDishes.length > INITIAL_CARD_LIMIT && (
             <button

@@ -4,7 +4,7 @@ import { AppShell } from "../layouts/AppShell";
 import { ChatComposer } from "../components/chat/ChatComposer";
 import { ChatMessageItem } from "../components/chat/ChatMessageItem";
 import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
-import { CheckoutFlowCard } from "../components/checkout/CheckoutFlowCard";
+import { CheckoutFlowCard, type CheckoutStep } from "../components/checkout/CheckoutFlowCard";
 import { InlineBudgetApprovalCard } from "../components/checkout/InlineBudgetApprovalCard";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
@@ -98,6 +98,7 @@ export function WorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<CheckoutStep | null>(null);
   const [checkoutSessionKey, setCheckoutSessionKey] = useState(0);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -153,6 +154,7 @@ export function WorkspacePage() {
     abortControllerRef.current?.abort();
     setIsStreaming(false);
     setCheckoutOpen(false);
+    setCheckoutStep(null);
     void refreshCart(conversationId);
 
     let cancelled = false;
@@ -567,6 +569,7 @@ export function WorkspacePage() {
         skipNextFetchIdRef.current = created.id;
         navigate(`/conversations/${created.id}`);
         setCheckoutSessionKey((k) => k + 1);
+        setCheckoutStep("review");
         setCheckoutOpen(true);
       } catch (err: unknown) {
         setStreamError(
@@ -578,6 +581,7 @@ export function WorkspacePage() {
       return;
     }
     setCheckoutSessionKey((k) => k + 1);
+    setCheckoutStep("review");
     setCheckoutOpen(true);
   }, [conversationId, navigate, setActiveConversationId]);
 
@@ -598,6 +602,7 @@ export function WorkspacePage() {
       onCreateConversation={() => void handleCreateConversation()}
       isCreatingConversation={isCreating}
       onReviewOrder={() => void handleReviewOrder()}
+      activeCheckoutStep={checkoutOpen ? checkoutStep : null}
       pageTitle={pageTitle}
     >
       <div className="h-full flex flex-col min-h-0 min-w-0">
@@ -666,10 +671,15 @@ export function WorkspacePage() {
                   <CheckoutFlowCard
                     key={checkoutSessionKey}
                     conversationId={conversationId}
-                    onClose={() => setCheckoutOpen(false)}
+                    onStepChange={setCheckoutStep}
+                    onClose={() => {
+                      setCheckoutOpen(false);
+                      setCheckoutStep(null);
+                    }}
                     onOrderPlaced={(order) => {
                       clearBudgetApprovedNotice();
                       setCheckoutOpen(false);
+                      setCheckoutStep(null);
                       setMessages((prev) => [
                         ...prev,
                         {

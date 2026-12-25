@@ -297,3 +297,12 @@ This file records actual AI-assisted engineering work performed during developme
   - `npm run build`: `16.39s` (`dist/assets/index-616hOZgw.js` `396.73 kB` / `117.86 kB` gzip).
   - `npm test`: **6 test files, 24 passed**.
   - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `175.93s`**.
+
+## Restaurant & Dish Image Integration (2026-12-25)
+
+### AI-Assisted Work
+- **Dataset analysis (read-only):** Confirmed 120 restaurants across 8 unique cuisines and 3,000 dishes across 46 unique base dish names (stripping variant suffixes like `Regular`, `Special`, `Large`, `Combo`, `Jain`).
+- **Asset generation & compression:** Generated 13 cohesive warm-ivory & forest-green editorial photographs via Nano Banana (`gemini-nano-banana-3`) — 8 cuisine covers + 5 dedicated dish close-ups (`paneer-butter-masala`, `dal-makhani`, `idli-sambar`, `masala-dosa`, `jeera-rice`). Converted JPGs to compressed WebP (`800×450` restaurants, `640×480` dishes, quality `78`) using Pillow installed into a scratch directory (no project dependency changes). Total size: **613.0 KB**.
+- **Mapping & UI:** Created `frontend/src/lib/imageAssets.ts` with strict diet safety (`veg`/`jain` never match `seafood`/non-veg imagery), updated `RestaurantCard.tsx`, `DishCard.tsx`, `CartPanel.tsx`, and `ChatMessageItem.tsx`, and documented provenance/licensing/coverage in `docs/IMAGE_ASSETS.md`.
+- **Tests & Build:** Added `frontend/src/test/imageAssets.test.ts` (8 tests). `npx tsc --noEmit` (0 errors), `npm test` (**8 test files, 35/35 passed**), `npm run build` (`7.16s`, `dist/assets/index-CHnJBEWg.js` `411.97 kB` / `122.34 kB` gzip).
+- **Limitations:** Image generation hit temporary quota (`HTTP 429 RESOURCE_EXHAUSTED`) after 13 images; remaining base dishes gracefully use diet-safe cuisine spreads or neutral `UtensilsCrossed` fallbacks.

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Trash2,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { Alert } from "../ui/Alert";
@@ -16,10 +17,53 @@ import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../lib/apiClient";
+import { getDishImage } from "../../lib/imageAssets";
+
+function CartItemThumbnail({
+  dishName,
+  vegType,
+  cuisine,
+}: {
+  dishName: string;
+  vegType: string;
+  cuisine?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const resolved = getDishImage(dishName, vegType, cuisine);
+  if (!resolved || failed) {
+    return (
+      <div
+        className="h-10 w-10 rounded-md bg-ivory border border-border flex items-center justify-center text-ink-tertiary shrink-0"
+        aria-hidden="true"
+      >
+        <UtensilsCrossed className="h-3.5 w-3.5" strokeWidth={1.5} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={resolved.src}
+      alt={resolved.alt}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="h-10 w-10 rounded-md object-cover border border-border bg-ivory shrink-0"
+    />
+  );
+}
+
+export type ActiveCheckoutStep = "review" | "address" | "preview" | "placed" | null;
 
 interface CartPanelProps {
   onCloseMobile?: () => void;
   onReviewOrder?: () => void;
+  activeCheckoutStep?: ActiveCheckoutStep;
+}
+
+function getCheckoutStepLabel(step: Exclude<ActiveCheckoutStep, null | "placed">): string {
+  if (step === "address") return "Step 2 of 3 · Confirm delivery address";
+  if (step === "preview") return "Step 3 of 3 · Final order confirmation";
+  return "Step 1 of 3 · Review your order";
 }
 
 function getDietShortLabel(vegType: string, jainFriendly: boolean): string {
@@ -36,7 +80,11 @@ function formatDietName(diet: string): string {
   return "Non-veg";
 }
 
-export function CartPanel({ onCloseMobile, onReviewOrder }: CartPanelProps) {
+export function CartPanel({
+  onCloseMobile,
+  onReviewOrder,
+  activeCheckoutStep = null,
+}: CartPanelProps) {
   const {
     cart,
     itemCount,
@@ -414,19 +462,26 @@ export function CartPanel({ onCloseMobile, onReviewOrder }: CartPanelProps) {
                 const pending = isDishPending(item.dish_id);
                 return (
                   <li key={item.dish_id} className="py-3 first:pt-1 last:pb-1 space-y-2 min-w-0">
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-medium text-ink leading-5 break-words">
-                          {item.dish_name}
-                        </p>
-                        <p className="text-[11.5px] text-ink-tertiary tabular-nums">
-                          {getDietShortLabel(item.veg_type, item.jain_friendly)} ·{" "}
-                          {formatCurrency(item.unit_price)} each
-                        </p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <CartItemThumbnail
+                        dishName={item.dish_name}
+                        vegType={item.veg_type}
+                        cuisine={restaurant?.cuisine}
+                      />
+                      <div className="flex-1 flex items-start justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-ink leading-5 break-words">
+                            {item.dish_name}
+                          </p>
+                          <p className="text-[11.5px] text-ink-tertiary tabular-nums">
+                            {getDietShortLabel(item.veg_type, item.jain_friendly)} ·{" "}
+                            {formatCurrency(item.unit_price)} each
+                          </p>
+                        </div>
+                        <span className="text-[13px] font-medium text-ink tabular-nums shrink-0">
+                          {formatCurrency(item.line_total)}
+                        </span>
                       </div>
-                      <span className="text-[13px] font-medium text-ink tabular-nums shrink-0">
-                        {formatCurrency(item.line_total)}
-                      </span>
                     </div>
 
                     {!item.guardrail_valid && item.guardrail_message && (
@@ -531,7 +586,21 @@ export function CartPanel({ onCloseMobile, onReviewOrder }: CartPanelProps) {
             </div>
           </div>
 
-          {onReviewOrder ? (
+          {activeCheckoutStep && activeCheckoutStep !== "placed" ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-1.5 rounded-md bg-forest-soft border border-forest/25 px-3 py-2.5 space-y-0.5 select-none"
+            >
+              <p className="text-[12.5px] font-medium text-forest flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Checkout in progress
+              </p>
+              <p className="text-[11.5px] text-forest/85 tabular-nums pl-5">
+                {getCheckoutStepLabel(activeCheckoutStep)}
+              </p>
+            </div>
+          ) : onReviewOrder ? (
             <Button
               type="button"
               variant="primary"

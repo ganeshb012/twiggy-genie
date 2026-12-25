@@ -409,3 +409,12 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - `npm test` (Vitest + RTL): **6 test files passed, 24/24 tests passed**.
   - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `175.93s`**.
 - **Scope Boundary:** Delivery tracking uses the existing persisted order status simulator (no maps, GPS, live rider location, payment, voice, or group ordering).
+
+## Restaurant & Dish Image Integration
+
+- Added **13 original, locally stored, compressed WebP editorial photographs** (`613.0 KB` total; zero external hotlinks) documented in [`docs/IMAGE_ASSETS.md`](docs/IMAGE_ASSETS.md):
+  - `frontend/public/images/restaurants/`: 8 cuisine covers (`800×450`, `42–65 KB` each) — **120 / 120 (100.0%)** restaurant coverage.
+  - `frontend/public/images/dishes/`: 5 dedicated dish close-ups (`640×480`, `30–44 KB` each) plus diet-safe representative cuisine fallbacks — **2,559 / 3,000 (85.3%)** dish coverage (`391` exact, `2,168` representative spread, `441` neutral fallback).
+- Created `frontend/src/lib/imageAssets.ts` enforcing variant suffix normalization and **strict diet safety** (vegetarian/Jain dishes never display seafood or non-vegetarian imagery; `Veg Thali (Coastal)` renders a neutral fallback icon).
+- Updated `RestaurantCard.tsx` (`aspect-[16/9]` cover photo), `DishCard.tsx` (`aspect-[4/3]` dish photo), `CartPanel.tsx` (compact `h-10 w-10` thumbnails), and `ChatMessageItem.tsx` (representative imagery disclosure). All images use `loading="lazy"`, fixed aspect ratios, accessible `alt` text, and graceful `onError` neutral fallbacks.
+- **Verification:** `npx tsc --noEmit` (0 errors), `npm test` (**8 test files, 35/35 passed** including `imageAssets.test.ts`), `npm run build` (`7.16s`).

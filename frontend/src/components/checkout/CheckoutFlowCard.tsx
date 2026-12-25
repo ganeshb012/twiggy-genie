@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Check,
   CheckCircle2,
@@ -30,12 +30,14 @@ export type CheckoutStep = "review" | "address" | "preview" | "placed";
 interface CheckoutFlowCardProps {
   conversationId: string;
   onClose: () => void;
+  onStepChange?: (step: CheckoutStep) => void;
   onOrderPlaced?: (order: PlacedOrderSummary) => void;
 }
 
 export function CheckoutFlowCard({
   conversationId,
   onClose,
+  onStepChange,
   onOrderPlaced,
 }: CheckoutFlowCardProps) {
   const { profile } = useAuth();
@@ -59,6 +61,42 @@ export function CheckoutFlowCard({
   const [copiedId, setCopiedId] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cartChangedNotice, setCartChangedNotice] = useState<string | null>(null);
+  const previewCartVersionRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    onStepChange?.(step);
+  }, [step, onStepChange]);
+
+  // If cart becomes empty while checkout is open (and not placed), close cleanly.
+  useEffect(() => {
+    if (step !== "placed" && cart && cart.items.length === 0) {
+      previewCartVersionRef.current = null;
+      onClose();
+    }
+  }, [cart, step, onClose]);
+
+  // If the cart changes while viewing Step 3 preview, invalidate the stale preview.
+  useEffect(() => {
+    if (
+      step !== "preview" ||
+      isBusy ||
+      !cart ||
+      previewCartVersionRef.current === null
+    ) {
+      return;
+    }
+    if (cart.cart_version !== previewCartVersionRef.current) {
+      previewCartVersionRef.current = null;
+      setPreview(null);
+      setStage("initial");
+      setCartChangedNotice(
+        "Your cart changed during checkout. Please review your updated order before confirming."
+      );
+      setStep("review");
+      void api.checkout.cancel(conversationId).catch(() => {});
+    }
+  }, [cart, step, isBusy, conversationId]);
 
   const hasUnresolvedBudget =
     Boolean(pendingBudgetApproval) ||
@@ -66,6 +104,7 @@ export function CheckoutFlowCard({
 
   const handleRequestPreview = async (override: DeliveryAddressInput | null) => {
     setError(null);
+    setCartChangedNotice(null);
     setIsBusy(true);
     try {
       const resp = await api.checkout.preview({
@@ -73,6 +112,7 @@ export function CheckoutFlowCard({
         delivery_address: override,
       });
       setSelectedOverride(override);
+      previewCartVersionRef.current = cart?.cart_version ?? null;
       setPreview(resp);
       setStage(resp.stage);
       setStep("preview");
@@ -245,6 +285,9 @@ export function CheckoutFlowCard({
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+      {cartChangedNotice && step === "review" && (
+        <Alert variant="warning">{cartChangedNotice}</Alert>
+      )}
 
       {/* STEP 1: CART REVIEW */}
       {step === "review" && cart && (
@@ -318,6 +361,7 @@ export function CheckoutFlowCard({
               disabled={cart.items.length === 0 || hasUnresolvedBudget || !cart.guardrail_valid}
               onClick={() => {
                 setError(null);
+                setCartChangedNotice(null);
                 setAddressMode(hasSavedAddress ? "saved" : "new");
                 setStep("address");
               }}
@@ -524,10 +568,7 @@ export function CheckoutFlowCard({
                 variant="secondary"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => {
-                  setError(null);
-                  setStep("review");
-                }}
+                onClick={() => void handleCancel()}
               >
                 Edit cart
               </Button>

@@ -144,14 +144,14 @@ describe("Authentication and conversation switching", () => {
     });
   });
 
-  it("opens and scrolls to CheckoutFlowCard when clicking Review order in CartPanel and supports reopening", async () => {
+  it("replaces Review order with dynamic Checkout in progress status and restores it cleanly on Adjust cart, Edit cart, Cancel, and cart edits", async () => {
     setStoredToken("valid-test-token");
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
 
-    const cartWithItem = {
+    const makeCart = (version: number, qty: number) => ({
       cart_id: "cart-ro-1",
-      cart_version: 1,
+      cart_version: version,
       restaurant: {
         id: "R001",
         name: "Banyan Kitchen",
@@ -167,19 +167,19 @@ describe("Authentication and conversation switching", () => {
           veg_type: "veg",
           jain_friendly: false,
           allergens: [],
-          quantity: 1,
+          quantity: qty,
           unit_price: "180.00",
-          line_total: "180.00",
+          line_total: (180 * qty).toFixed(2),
           prep_minutes: 15,
           guardrail_valid: true,
           guardrail_error_code: null,
           guardrail_message: null,
         },
       ],
-      subtotal: "180.00",
+      subtotal: (180 * qty).toFixed(2),
       delivery_fee: "0.00",
       tax: "0.00",
-      total: "180.00",
+      total: (180 * qty).toFixed(2),
       estimated_eta_minutes: 25,
       travel_minutes: 10,
       distance_km: 2.0,
@@ -199,23 +199,88 @@ describe("Authentication and conversation switching", () => {
       validation_issues: [],
       requires_additional_confirmation: false,
       confirmation_threshold: "2000.00",
-    };
+    });
+
+    let currentCart = makeCart(1, 1);
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const method = init?.method ?? "GET";
         if (url.endsWith("/api/profile")) {
-          return new Response(JSON.stringify(profilePayload), {
+          return new Response(
+            JSON.stringify({ ...profilePayload, address: "12 MG Road" }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/cart/items/D0011") && method === "PATCH") {
+          currentCart = makeCart(2, 2);
+          return new Response(JSON.stringify(currentCart), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
         }
         if (url.includes("/api/cart")) {
-          return new Response(JSON.stringify(cartWithItem), {
+          return new Response(JSON.stringify(currentCart), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
+        }
+        if (url.endsWith("/api/checkout/preview")) {
+          return new Response(
+            JSON.stringify({
+              stage: "initial",
+              restaurant_name: "Banyan Kitchen",
+              delivery_address: { address: "12 MG Road", city: "Bengaluru" },
+              items: currentCart.items.map((i) => ({
+                dish_id: i.dish_id,
+                dish_name: i.dish_name,
+                quantity: i.quantity,
+                unit_price: i.unit_price,
+                line_total: i.line_total,
+              })),
+              subtotal: currentCart.subtotal,
+              delivery_fee: currentCart.delivery_fee,
+              tax: currentCart.tax,
+              total: currentCart.total,
+              estimated_eta_minutes: 25,
+              requires_budget_approval: false,
+              requires_additional_confirmation: false,
+              budget_override_approved: false,
+              budget_message: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.endsWith("/api/checkout/cancel")) {
+          return new Response(JSON.stringify({ cancelled: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.endsWith("/api/checkout/confirm")) {
+          currentCart = {
+            ...currentCart,
+            cart_version: currentCart.cart_version + 1,
+            items: [],
+            subtotal: "0.00",
+            total: "0.00",
+          };
+          return new Response(
+            JSON.stringify({
+              order_placed: true,
+              order: {
+                order_id: "ord-12345678-abcd",
+                status: "PLACED",
+                total: "360.00",
+                estimated_eta_minutes: 25,
+                created_at: "2026-12-25T10:00:00Z",
+                delivery_address: { address: "12 MG Road", city: "Bengaluru" },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
         }
         if (url.includes("/api/conversations?")) {
           return new Response(
@@ -278,28 +343,70 @@ describe("Authentication and conversation switching", () => {
       </AuthProvider>
     );
 
+    // Before checkout: enabled Review order button is shown
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Review order" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
     });
 
-    // Click 1: opens checkout card and scrolls to it
+    // Step 1: Review order replaced by non-clickable status panel
     fireEvent.click(screen.getByRole("button", { name: "Review order" }));
-
     await waitFor(() => {
-      expect(screen.getByText("Review your order")).toBeInTheDocument();
+      expect(screen.getByText("Checkout in progress")).toBeInTheDocument();
+      expect(screen.getByText("Step 1 of 3 · Review your order")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Review order" })).not.toBeInTheDocument();
       expect(scrollSpy).toHaveBeenCalledTimes(1);
     });
 
-    // Advance to Step 2, then click Review order again -> resets cleanly to Step 1 and scrolls again
-    fireEvent.click(screen.getByRole("button", { name: "Continue to delivery address" }));
+    // Adjust cart exits checkout and restores Review order
+    fireEvent.click(screen.getByRole("button", { name: "Adjust cart" }));
     await waitFor(() => {
-      expect(screen.getByText("Confirm delivery address")).toBeInTheDocument();
+      expect(screen.queryByText("Checkout in progress")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
     });
 
+    // Reopen -> advance to Step 2 -> Step 3
     fireEvent.click(screen.getByRole("button", { name: "Review order" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to delivery address" }));
     await waitFor(() => {
-      expect(screen.getByText("Review your order")).toBeInTheDocument();
-      expect(scrollSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Step 2 of 3 · Confirm delivery address")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with this address" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 3 of 3 · Final order confirmation")).toBeInTheDocument();
+    });
+
+    // Edit cart exits checkout cleanly and restores Review order
+    fireEvent.click(screen.getByRole("button", { name: "Edit cart" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Checkout in progress")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
+    });
+
+    // Reopen -> reach Step 3 -> mutate cart -> stale preview invalidated back to Step 1
+    fireEvent.click(screen.getByRole("button", { name: "Review order" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to delivery address" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with this address" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 3 of 3 · Final order confirmation")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity of Masala Dosa" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 1 of 3 · Review your order")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Your cart changed during checkout/i)
+      ).toBeInTheDocument();
+    });
+
+    // Re-preview & place order -> checkout status cleared, empty cart shown
+    fireEvent.click(screen.getByRole("button", { name: "Continue to delivery address" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with this address" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Place order/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Checkout in progress")).not.toBeInTheDocument();
+      expect(screen.getByText("Your cart is empty")).toBeInTheDocument();
     });
   });
 });
