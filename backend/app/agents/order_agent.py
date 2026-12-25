@@ -146,6 +146,7 @@ def _build_order_agent_graph(
     confirmation_store: Any,
     memory: Any | None = None,
     captured_catalogue: list[dict[str, Any]] | None = None,
+    captured_tracking: list[dict[str, Any]] | None = None,
     on_event: Any | None = None,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
@@ -363,6 +364,14 @@ def _build_order_agent_graph(
                     "catalogue_results",
                     cat_entry,
                 )
+            if name == "track_order":
+                if captured_tracking is not None:
+                    captured_tracking.append(safe_result)
+                await _emit(
+                    on_event,
+                    "order_tracking",
+                    {"order": safe_result},
+                )
             if name in MUTATING_CART_TOOLS:
                 await _emit(
                     on_event,
@@ -433,6 +442,7 @@ def _persist_turn(
     assistant_text: str,
     tool_trace: list[dict[str, Any]] | None = None,
     catalogue_results: list[dict[str, Any]] | None = None,
+    tracked_order: dict[str, Any] | None = None,
     status: str = "ok",
     error: str | None = None,
 ) -> None:
@@ -447,6 +457,8 @@ def _persist_turn(
     }
     if catalogue_results:
         meta["catalogue_results"] = list(catalogue_results)
+    if tracked_order:
+        meta["tracked_order"] = tracked_order
 
     with db_session_factory() as db:
         append_message(
@@ -515,6 +527,7 @@ async def run_order_agent_turn(
             )
 
     captured_catalogue: list[dict[str, Any]] = []
+    captured_tracking: list[dict[str, Any]] = []
 
     def _finish(result: OrderAgentTurnResult) -> OrderAgentTurnResult:
         _persist_turn(
@@ -524,6 +537,7 @@ async def run_order_agent_turn(
             assistant_text=result.response_text,
             tool_trace=result.tool_trace,
             catalogue_results=captured_catalogue if captured_catalogue else None,
+            tracked_order=captured_tracking[-1] if captured_tracking else None,
             status=result.status,
             error=result.error,
         )
@@ -868,6 +882,7 @@ async def run_order_agent_turn(
         confirmation_store=confirmation_store,
         memory=conv_memory,
         captured_catalogue=captured_catalogue,
+        captured_tracking=captured_tracking,
         on_event=on_event,
         llm_timeout_seconds=llm_timeout_seconds,
         mcp_timeout_seconds=mcp_timeout_seconds,

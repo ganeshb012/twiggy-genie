@@ -396,3 +396,16 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - `npm run build`: `7.44s` (`dist/assets/index-B4hlnB0d.js` `378.79 kB` / `113.72 kB` gzip).
   - `npm test` (Vitest + RTL): **5 test files passed, 21/21 tests passed in `9.70s`**.
   - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `100.83s`**.
+
+## Phase 5C3 Status — Live Order Tracking, Order History & Cancellation UI
+
+- **Live SSE Order Tracking (`GET /api/orders/{order_id}/stream`):** Authenticated fetch-based SSE client (`frontend/src/lib/orderStreamClient.ts`) with `Last-Event-ID` reconnect recovery, duplicate transition suppression, automatic terminal-state close (`DELIVERED` / `CANCELLED`), and clean abort on unmount/logout.
+- **Reusable `OrderTrackingCard`:** Automatically appears inside chat after order placement AND when Genie runs MCP `track_order` (via new backward-compatible `order_tracking` SSE event + persisted metadata), showing lifecycle progress stepper, restaurant, short `#XXXXXXXX` ref + `Copy ID`, total, ETA, timestamped status history, and inline-confirmed **`Cancel order`** (strictly gated by `order.can_cancel`).
+- **Order History Page (`/orders`):** Added `Orders` link in `AppShell` navigation backed by `GET /api/orders` with expandable live tracking cards and clean loading/empty/error states.
+- **UI Refinement:** Removed the duplicate `"Awaiting approval"` label on `DishCard`.
+- **Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `16.39s` (`dist/assets/index-616hOZgw.js` `396.73 kB` / `117.86 kB` gzip).
+  - `npm test` (Vitest + RTL): **6 test files passed, 24/24 tests passed**.
+  - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `175.93s`**.
+- **Scope Boundary:** Delivery tracking uses the existing persisted order status simulator (no maps, GPS, live rider location, payment, voice, or group ordering).

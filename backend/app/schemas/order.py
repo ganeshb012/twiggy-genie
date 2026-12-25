@@ -129,3 +129,31 @@ class OrderCancelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str | None = Field(default=None, max_length=500)
+
+
+class OrderFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: int = Field(..., ge=1, le=5)
+
+
+class OrderFeedbackResponse(BaseModel):
+    submitted: bool
+    order_id: str
+    rating: int | None = None
+    created_at: datetime | None = None
+
+
+class ReorderSkippedItem(BaseModel):
+    dish_id: str
+    dish_name: str
+    error_code: str
+    message: str
+
+
+class ReorderResponse(BaseModel):
+    order_id: str
+    added_count: int
+    skipped_items: list[ReorderSkippedItem] = Field(default_factory=list)
+    requires_review: bool = True
+    cart: dict

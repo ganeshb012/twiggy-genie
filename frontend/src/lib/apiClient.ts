@@ -21,6 +21,12 @@ import type {
   CheckoutPreviewRequest,
   CheckoutPreviewResponse,
 } from "../types/checkout";
+import type {
+  OrderDetailResponse,
+  OrderFeedbackResponse,
+  OrderListResponse,
+  ReorderResponse,
+} from "../types/order";
 
 const RAW_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
@@ -313,6 +319,46 @@ export const api = {
         method: "POST",
         body: { conversation_id: conversationId },
       }),
+  },
+
+  orders: {
+    list: (page = 1, pageSize = 20, status?: string) => {
+      const params = new URLSearchParams({
+        page: String(page),
+        page_size: String(pageSize),
+      });
+      if (status) params.set("status", status);
+      return apiRequest<OrderListResponse>(`/api/orders?${params.toString()}`);
+    },
+    get: (orderId: string) =>
+      apiRequest<OrderDetailResponse>(`/api/orders/${encodeURIComponent(orderId)}`),
+    cancel: (orderId: string, reason?: string) =>
+      apiRequest<OrderDetailResponse>(
+        `/api/orders/${encodeURIComponent(orderId)}/cancel`,
+        {
+          method: "POST",
+          body: reason ? { reason } : {},
+        }
+      ),
+    getFeedback: (orderId: string) =>
+      apiRequest<OrderFeedbackResponse>(
+        `/api/orders/${encodeURIComponent(orderId)}/feedback`
+      ),
+    submitFeedback: (orderId: string, rating: number) =>
+      apiRequest<OrderFeedbackResponse>(
+        `/api/orders/${encodeURIComponent(orderId)}/feedback`,
+        {
+          method: "POST",
+          body: { rating },
+        }
+      ),
+    reorder: (orderId: string) =>
+      apiRequest<ReorderResponse>(
+        `/api/orders/${encodeURIComponent(orderId)}/reorder`,
+        {
+          method: "POST",
+        }
+      ),
   },
 };
 

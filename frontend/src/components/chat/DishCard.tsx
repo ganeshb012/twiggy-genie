@@ -136,16 +136,8 @@ export function DishCard({ dish }: DishCardProps) {
 
       <div className="pt-2 border-t border-border/70 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span
-            className={`text-[11.5px] ${
-              isAwaitingApproval ? "text-warning font-medium" : "text-ink-tertiary"
-            }`}
-          >
-            {isAwaitingApproval
-              ? "Awaiting approval"
-              : justAdded
-                ? "Added to cart"
-                : ""}
+          <span className="text-[11.5px] text-ink-tertiary">
+            {!isAwaitingApproval && justAdded ? "Added to cart" : ""}
           </span>
 
           {isAwaitingApproval ? (

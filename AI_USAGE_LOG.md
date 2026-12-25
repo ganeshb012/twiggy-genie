@@ -285,3 +285,15 @@ This file records actual AI-assisted engineering work performed during developme
   - `npm run build`: `7.44s` (`dist/assets/index-B4hlnB0d.js` `378.79 kB` / `113.72 kB` gzip).
   - `npm test`: **5 test files, 21 passed in `9.70s`**.
   - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `100.83s`**.
+
+## Phase 5C3 — Live Order Tracking, Order History & Cancellation UI (2026-12-25)
+
+### AI-Assisted Work
+- **Backend:** Added backward-compatible `order_tracking` event (`backend/app/schemas/chat.py`, `order_agent.py`) emitted from MCP `track_order` and persisted inside assistant message metadata. Updated `docs/FRONTEND_API_CONTRACT.md`.
+- **Frontend:** Added `src/types/order.ts`, `api.orders` (`src/lib/apiClient.ts`), `src/lib/orderStreamClient.ts` (`Last-Event-ID` reconnect), `src/components/orders/OrderTrackingCard.tsx`, `src/pages/OrdersPage.tsx`, `/orders` route & sidebar nav (`App.tsx`, `AppShell.tsx`), chat integration (`ChatMessageItem.tsx`, `WorkspacePage.tsx`), and removed duplicate `Awaiting approval` text on `DishCard.tsx`.
+- **Tests:** Added `frontend/src/test/orders.test.tsx` (3 tests: SSE `id:`/`event:`/`data:` parsing, live deduplicated `DELIVERED` stream + cancel hidden, `OrdersPage` history + inline `Cancel order` confirmation).
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `16.39s` (`dist/assets/index-616hOZgw.js` `396.73 kB` / `117.86 kB` gzip).
+  - `npm test`: **6 test files, 24 passed**.
+  - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `175.93s`**.

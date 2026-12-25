@@ -175,6 +175,10 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Greeting Fast-Path:** Pure greetings without pending confirmations or ordering intents bypass unnecessary LLM round-trips cleanly (`iterations=0`, zero fabricated tool calls).
 - **UX Polish:** Initial 6-card cap with `Show more`, chronological `orderPlaced` turn anchoring, automatic clearing of stale budget notices, `Awaiting approval` dish card badge, short `#XXXXXXXX` order ref with `Copy ID`, and form `autoComplete` attributes.
 
+### Phase 5C3 Live Order Tracking & Order History
+- **Backend Extension:** Added backward-compatible `order_tracking` SSE event (`backend/app/schemas/chat.py`, `order_agent.py`) emitting allowlisted MCP `track_order` outputs and persisting `tracked_order` in assistant message metadata.
+- **Frontend Tracking Layer:** `src/types/order.ts`, `api.orders` (`apiClient.ts`), `src/lib/orderStreamClient.ts` (authenticated fetch SSE + `Last-Event-ID` reconnect), `src/components/orders/OrderTrackingCard.tsx` (reused in chat and history), and `src/pages/OrdersPage.tsx` (`/orders` linked from `AppShell`).
+
 ## 3. Database Design (12 Tables)
 
 1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)

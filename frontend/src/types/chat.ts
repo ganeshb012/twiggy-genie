@@ -1,4 +1,5 @@
 import type { DecimalValue, DietType } from "./api";
+import type { OrderDetailResponse } from "./order";
 
 export interface MCPRestaurantItem {
   id: string;
@@ -98,6 +99,7 @@ export interface ChatTurnMessage {
   menu?: MCPMenuOutput | null;
   confirmation?: ConfirmationNoticeData | null;
   orderPlaced?: OrderPlacedData | null;
+  trackedOrder?: OrderDetailResponse | null;
   error?: { code?: string; message: string } | null;
 }
 
@@ -111,6 +113,7 @@ export type SSEEventType =
   | "tool_started"
   | "tool_completed"
   | "catalogue_results"
+  | "order_tracking"
   | "text_delta"
   | "cart_updated"
   | "confirmation_required"

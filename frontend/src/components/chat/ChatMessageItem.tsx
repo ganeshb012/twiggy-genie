@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Alert } from "../ui/Alert";
+import { OrderTrackingCard } from "../orders/OrderTrackingCard";
 import { ConfirmationNotice } from "./ConfirmationNotice";
 import { DishCard } from "./DishCard";
 import { MarkdownText } from "./MarkdownText";
@@ -150,12 +151,21 @@ export function ChatMessageItem({
         </section>
       )}
 
-      {(message.confirmation || message.orderPlaced) && (
+      {(message.confirmation || (message.orderPlaced && !message.orderPlaced.order_id)) && (
         <ConfirmationNotice
           confirmation={message.confirmation}
           orderPlaced={message.orderPlaced}
         />
       )}
+
+      {message.trackedOrder?.order_id ? (
+        <OrderTrackingCard
+          orderId={message.trackedOrder.order_id}
+          initialOrder={message.trackedOrder}
+        />
+      ) : message.orderPlaced?.order_id ? (
+        <OrderTrackingCard orderId={message.orderPlaced.order_id} />
+      ) : null}
 
       {message.error && (
         <Alert variant="error" title="Could not complete request">

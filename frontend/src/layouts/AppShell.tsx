@@ -5,6 +5,7 @@ import {
   Menu,
   MessageSquare,
   Plus,
+  Receipt,
   ShoppingBag,
   SlidersHorizontal,
   X,
@@ -185,6 +186,21 @@ export function AppShell({
 
       {/* Bottom account & navigation */}
       <div className="border-t border-border p-2.5 space-y-1 shrink-0 bg-ivory">
+        <NavLink
+          to="/orders"
+          onClick={() => setSidebarOpen(false)}
+          className={({ isActive }) =>
+            `flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13.5px] font-medium ${
+              isActive
+                ? "bg-surface text-ink border border-border shadow-subtle"
+                : "text-ink-secondary border border-transparent hover:bg-ivory-hover hover:text-ink"
+            }`
+          }
+        >
+          <Receipt className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+          Orders
+        </NavLink>
+
         <NavLink
           to="/profile"
           onClick={() => setSidebarOpen(false)}

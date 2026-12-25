@@ -13,6 +13,7 @@ from backend.app.models.order import (
     OrderItem,
     OrderStatusHistory,
 )
+from backend.app.models.feedback import OrderFeedback
 from backend.app.models.user import User, UserProfile
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "OrderItem",
     "OrderConfirmation",
     "OrderStatusHistory",
+    "OrderFeedback",
     "Conversation",
     "Message",
     "PendingAgentConfirmation",

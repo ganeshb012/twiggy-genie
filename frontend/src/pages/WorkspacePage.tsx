@@ -15,6 +15,7 @@ import { api, ApiError } from "../lib/apiClient";
 import { generateClientRequestId, streamChatTurn } from "../lib/sseClient";
 import type { ConversationSummary } from "../types/api";
 import type { CartResponse } from "../types/cart";
+import type { OrderDetailResponse } from "../types/order";
 import type {
   CataloguePayload,
   ChatTurnMessage,
@@ -53,6 +54,13 @@ function mapPersistedMessages(
           }
         }
       }
+      const rawTracked = m.metadata?.tracked_order;
+      const trackedOrder =
+        rawTracked &&
+        typeof rawTracked === "object" &&
+        typeof (rawTracked as Record<string, unknown>).order_id === "string"
+          ? (rawTracked as OrderDetailResponse)
+          : undefined;
       return {
         id: m.id,
         role: m.role === "user" ? "user" : "assistant",
@@ -60,6 +68,7 @@ function mapPersistedMessages(
         createdAt: m.created_at,
         restaurants,
         menu,
+        trackedOrder,
       };
     });
 }
@@ -433,6 +442,17 @@ export function WorkspacePage() {
                       : undefined,
                 },
               }));
+              return;
+            }
+
+            if (event === "order_tracking") {
+              const tracked =
+                payload.order && typeof payload.order === "object"
+                  ? (payload.order as OrderDetailResponse)
+                  : undefined;
+              if (tracked?.order_id) {
+                updateAssistant((m) => ({ ...m, trackedOrder: tracked }));
+              }
               return;
             }
 
