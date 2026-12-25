@@ -27,6 +27,12 @@ import type {
   OrderListResponse,
   ReorderResponse,
 } from "../types/order";
+import type {
+  GroupCheckoutConfirmResponse,
+  GroupCheckoutPreview,
+  GroupOrderDetail,
+  GroupSummary,
+} from "../types/group";
 
 const RAW_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
@@ -389,6 +395,72 @@ export const api = {
         method: "POST",
         body: { text },
       }),
+  },
+
+  groups: {
+    create: (restaurantId: string) =>
+      apiRequest<GroupOrderDetail>("/api/groups", {
+        method: "POST",
+        body: { restaurant_id: restaurantId },
+      }),
+    list: () => apiRequest<{ items: GroupSummary[] }>("/api/groups"),
+    get: (groupId: string) =>
+      apiRequest<GroupOrderDetail>(`/api/groups/${encodeURIComponent(groupId)}`),
+    join: (token: string) =>
+      apiRequest<GroupOrderDetail>(`/api/groups/join/${encodeURIComponent(token)}`, {
+        method: "POST",
+      }),
+    addItem: (groupId: string, dishId: string, quantity = 1) =>
+      apiRequest<GroupOrderDetail>(`/api/groups/${encodeURIComponent(groupId)}/items`, {
+        method: "POST",
+        body: { dish_id: dishId, quantity },
+      }),
+    updateItem: (groupId: string, dishId: string, quantity: number) =>
+      apiRequest<GroupOrderDetail>(
+        `/api/groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(dishId)}`,
+        {
+          method: "PATCH",
+          body: { quantity },
+        }
+      ),
+    removeItem: (groupId: string, dishId: string) =>
+      apiRequest<GroupOrderDetail>(
+        `/api/groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(dishId)}`,
+        {
+          method: "DELETE",
+        }
+      ),
+    close: (groupId: string) =>
+      apiRequest<GroupOrderDetail>(`/api/groups/${encodeURIComponent(groupId)}/close`, {
+        method: "POST",
+      }),
+    revokeInvite: (groupId: string) =>
+      apiRequest<GroupOrderDetail>(
+        `/api/groups/${encodeURIComponent(groupId)}/revoke-invite`,
+        { method: "POST" }
+      ),
+    previewCheckout: (
+      groupId: string,
+      payload: { delivery_address?: string; delivery_city?: string; payment_method?: string }
+    ) =>
+      apiRequest<GroupCheckoutPreview>(
+        `/api/groups/${encodeURIComponent(groupId)}/checkout/preview`,
+        {
+          method: "POST",
+          body: payload,
+        }
+      ),
+    confirmCheckout: (
+      groupId: string,
+      payload: { stage: string; payment_method?: string }
+    ) =>
+      apiRequest<GroupCheckoutConfirmResponse>(
+        `/api/groups/${encodeURIComponent(groupId)}/checkout/confirm`,
+        {
+          method: "POST",
+          body: payload,
+        }
+      ),
   },
 
   orders: {

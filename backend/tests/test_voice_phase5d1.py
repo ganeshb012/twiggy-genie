@@ -114,3 +114,63 @@ def test_prepare_speech_devanagari_fast_path_and_roman_transliteration(client):
     assert data["lang"] == "mr-IN"
     assert data["transliterated"] is True
     assert "मला" in data["spoken_text"]
+
+
+def test_customer_facing_text_and_tts_hide_catalogue_ids():
+    from backend.app.agents.confirmation import format_placed_order, format_preview_prompt
+    from backend.app.api.voice import _strip_catalogue_ids
+
+    preview_text = format_preview_prompt(
+        {
+            "restaurant_id": "R005",
+            "restaurant_name": "Spice Garden",
+            "items": [
+                {
+                    "dish_id": "D0417",
+                    "dish_name": "Paneer Butter Masala",
+                    "quantity": 1,
+                    "line_total": "286.00",
+                }
+            ],
+            "subtotal": "286.00",
+            "delivery_fee": "30.00",
+            "tax": "14.30",
+            "total": "330.30",
+        }
+    )
+    assert "Spice Garden" in preview_text
+    assert "Paneer Butter Masala" in preview_text
+    assert "R005" not in preview_text
+    assert "D0417" not in preview_text
+
+    placed_text = format_placed_order(
+        {
+            "order_id": "8ef57f93-2398-4e72-ab9f-2bf87c4d2a9a",
+            "status": "PLACED",
+            "restaurant_id": "R005",
+            "restaurant_name": "Spice Garden",
+            "items": [
+                {
+                    "dish_id": "D0417",
+                    "dish_name": "Paneer Butter Masala",
+                    "quantity": 1,
+                    "line_total": "286.00",
+                }
+            ],
+            "total": "330.30",
+        }
+    )
+    assert "8ef57f93-2398-4e72-ab9f-2bf87c4d2a9a" in placed_text
+    assert "Spice Garden" in placed_text
+    assert "Paneer Butter Masala" in placed_text
+    assert "R005" not in placed_text
+    assert "D0417" not in placed_text
+
+    tts_cleaned = _strip_catalogue_ids(
+        "Show the menu for Spice Garden (R005). Try Paneer Butter Masala (D0417). Order ID: 8ef57f93-2398-4e72-ab9f-2bf87c4d2a9a"
+    )
+    assert "R005" not in tts_cleaned
+    assert "D0417" not in tts_cleaned
+    assert "Spice Garden" in tts_cleaned
+    assert "Paneer Butter Masala" in tts_cleaned
+    assert "8ef57f93-2398-4e72-ab9f-2bf87c4d2a9a" in tts_cleaned

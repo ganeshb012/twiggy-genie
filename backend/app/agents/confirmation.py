@@ -298,12 +298,11 @@ class PendingConfirmationStore:
 def format_preview_prompt(preview: dict[str, Any]) -> str:
     """Format a deterministic, grounded order preview prompt (no confirmation token)."""
     lines = ["Here is your order preview:"]
-    rest_name = preview.get("restaurant_name") or preview.get("restaurant_id") or "Restaurant"
-    rest_id = preview.get("restaurant_id") or ""
-    lines.append(f"- Restaurant: {rest_name} ({rest_id})")
+    rest_name = preview.get("restaurant_name") or "Restaurant"
+    lines.append(f"- Restaurant: {rest_name}")
     for item in preview.get("items") or []:
         lines.append(
-            f"- {item.get('quantity')}x {item.get('dish_name')} ({item.get('dish_id')}) "
+            f"- {item.get('quantity')}x {item.get('dish_name')} "
             f"— Rs {item.get('line_total')}"
         )
     lines.append(f"- Subtotal: Rs {preview.get('subtotal')}")
@@ -350,14 +349,15 @@ def format_stage_prompt(stage_result: dict[str, Any]) -> str:
 
 def format_placed_order(order: dict[str, Any]) -> str:
     """Format deterministic confirmation message from actual MCP placed order response."""
+    rest_name = order.get("restaurant_name") or "Restaurant"
     lines = [
         f"Order placed successfully! (Order ID: {order.get('order_id')})",
         f"- Status: {order.get('status')}",
-        f"- Restaurant: {order.get('restaurant_id')}",
+        f"- Restaurant: {rest_name}",
     ]
     for item in order.get("items") or []:
         lines.append(
-            f"- {item.get('quantity')}x {item.get('dish_name')} ({item.get('dish_id')}) "
+            f"- {item.get('quantity')}x {item.get('dish_name')} "
             f"— Rs {item.get('line_total')}"
         )
     lines.append(f"- Final Total: Rs {order.get('total')}")

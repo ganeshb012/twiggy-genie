@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Clock, Star, UtensilsCrossed } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Clock, Star, Users, UtensilsCrossed } from "lucide-react";
 import { Button } from "../ui/Button";
-import { formatCurrency } from "../../lib/apiClient";
+import { api, formatCurrency } from "../../lib/apiClient";
 import { getRestaurantImage } from "../../lib/imageAssets";
 import type { MCPRestaurantItem } from "../../types/chat";
 
@@ -16,7 +17,24 @@ export function RestaurantCard({
   disabled = false,
   onViewMenu,
 }: RestaurantCardProps) {
+  const navigate = useNavigate();
   const [imageError, setImageError] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  const handleStartGroup = async () => {
+    if (creatingGroup || disabled) return;
+    setCreatingGroup(true);
+    try {
+      const created = await api.groups.create(restaurant.id);
+      navigate(`/groups/${created.group_id}`, {
+        state: { inviteToken: created.invite_token },
+      });
+    } catch {
+      // Keep card clean; user can retry if backend migration is not yet applied
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   const ratingNum = Number(restaurant.rating);
   const formattedRating = Number.isFinite(ratingNum) ? ratingNum.toFixed(1) : "—";
@@ -99,22 +117,39 @@ export function RestaurantCard({
           </div>
         </div>
 
-        <div className="pt-2.5 border-t border-border flex items-center justify-between gap-2">
+        <div className="pt-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11.5px] text-ink-tertiary truncate">
             {restaurant.matching_dish_count}{" "}
             {restaurant.matching_dish_count === 1 ? "dish" : "dishes"} · {restaurant.open_hours}
           </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onViewMenu(restaurant)}
-            className="shrink-0"
-          >
-            <UtensilsCrossed className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-            View menu
-          </Button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAvailable && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled || creatingGroup}
+                isLoading={creatingGroup}
+                onClick={() => void handleStartGroup()}
+                aria-label={`Start group order at ${restaurant.name}`}
+                className="shrink-0"
+              >
+                <Users className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Group order
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onViewMenu(restaurant)}
+              className="shrink-0"
+            >
+              <UtensilsCrossed className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              View menu
+            </Button>
+          </div>
         </div>
       </div>
     </article>

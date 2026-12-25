@@ -332,3 +332,18 @@ This file records actual AI-assisted engineering work performed during developme
 - Upgraded `EmptyChatScreen.tsx` with personalized time-of-day greeting, `"What are you craving today?"`, and 4 Lucide-icon suggestion cards that populate the editable composer without auto-sending.
 - Injected `[SERVER MEAL CONTEXT — TIME IN ASIA/KOLKATA]` into `order_agent.py` and added rule #10 `TIME-AWARE RECOMMENDATIONS` in `prompts.py` (explicit requests always override time-based defaults).
 - **Tests & Build:** Added `backend/tests/test_meal_context_phase5d2.py` (12 tests) and `frontend/src/test/mealContext.test.tsx` (12 tests); updated `chatComponents.test.tsx`. Frontend: `tsc` 0 errors, Vitest **10/10 files, 51/51 passed**, `npm run build` `9.20s`.
+
+## Phase 5D3 — Shared Group Ordering (2026-12-25)
+
+### AI-Assisted Work
+- **Backend:** Created `backend/app/models/group_order.py` (`GroupOrder`, `GroupOrderMember`, `GroupOrderItem`), `backend/app/services/group_order.py`, `backend/app/api/groups.py` (11 authenticated endpoints), and additive migration `backend/alembic/versions/0008_group_orders.py` (revises `0007_order_payment_method`). Registered models in `backend/app/models/__init__.py` and router in `backend/app/main.py`.
+- **Bugs Caught & Fixed:**
+  1. Fixed import path in `group_order.py` (`from backend.app.guardrails import validate_dish_for_user`).
+  2. Fixed `join_group_by_token` idempotency bug where SQLAlchemy's cached `group.members` relationship could miss a prior insert within the same session — added direct `GroupOrderMember` query, `.execution_options(populate_existing=True)` in `_load_group()` / `join_group_by_token()`, and `IntegrityError` rollback handling.
+  3. Wrapped `renderWithProviders` in `<MemoryRouter>` in `frontend/src/test/chatComponents.test.tsx` to support `useNavigate()` in `RestaurantCard.tsx`.
+- **Frontend:** Created `frontend/src/types/group.ts`, `frontend/src/pages/JoinGroupPage.tsx`, and `frontend/src/pages/GroupOrderPage.tsx`; extended `apiClient.ts`, `App.tsx`, and `RestaurantCard.tsx`.
+- **Verification:**
+  - `backend/tests/test_group_orders_phase5d3.py`: **3/3 passed in 37.32s** (privacy, combined allergen rejection, non-host `403`, member ownership, stale preview `409`, multi-stage budget approval, single `Order` creation, untouched personal cart, invite revocation `410`, and Alembic `0008` SQLite round-trip).
+  - Full backend `pytest`: **181 passed, 2 warnings, 0 failed in 129.38s**.
+  - Frontend: `npx tsc --noEmit` (0 errors), Vitest **10/10 files, 52/52 passed**, `npm run build` (`7.99s`, `dist/assets/index-DfDGPfRO.js` `461.08 kB` / `135.82 kB` gzip).
+- **Status / Pending:** Migration `0008_group_orders` has **NOT** been applied to live Neon PostgreSQL (awaiting explicit user approval). Two-browser-session live Chrome testing is pending migration application.

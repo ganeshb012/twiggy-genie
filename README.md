@@ -451,3 +451,28 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - **UI (`EmptyChatScreen.tsx`):** Personalized time-of-day greeting, `"What are you craving today?"`, and **4 contextual suggestion cards with Lucide icons** tailored to meal period, city, and default budget. Clicking any card populates the editable composer without auto-sending.
 - **Agent (`prompts.py`, `order_agent.py`):** Injects `[SERVER MEAL CONTEXT — TIME IN ASIA/KOLKATA]` into the Gemini agent for open-ended queries (*"What should I eat?"*, *"Mujhe kuch accha khana hai."*, *"Mala kahitari mast khaychay."*). Explicit user requests and all MCP guardrails always take priority.
 - **Verification:** Frontend `tsc` (0 errors), Vitest (**10/10 files, 51/51 passed**), Vite build (`9.20s`), and backend `pytest` (all Phase 5D2 IST boundary + context injection tests passing).
+
+## Phase 5D3 Status — Shared Group Ordering
+
+- **Collaborative ordering isolated from personal carts:** Hosts start a group order directly from any restaurant card (**`Group order`** button next to **`View menu`**) and share a cryptographically random invite link (`/groups/join/:token`). Only SHA-256 token hashes are stored in the database, with 24-hour expiration and host revocation support.
+- **Endpoints (`backend/app/api/groups.py`):**
+  - `POST /api/groups` — create a group order for a restaurant (returns raw `invite_token` once)
+  - `GET /api/groups` — list authenticated user's groups
+  - `POST /api/groups/join/{token}` — idempotent join via invite token (bumps `cart_version` & invalidates stale previews)
+  - `GET /api/groups/{group_id}` — member-only group snapshot (menu, items grouped by member, server-computed totals)
+  - `POST /api/groups/{group_id}/items`, `PATCH /api/groups/{group_id}/items/{dish_id}`, `DELETE /api/groups/{group_id}/items/{dish_id}` — strict member ownership (members edit/remove only their own items)
+  - `POST /api/groups/{group_id}/close` and `POST /api/groups/{group_id}/revoke-invite` — host-only lifecycle controls
+  - `POST /api/groups/{group_id}/checkout/preview` and `POST /api/groups/{group_id}/checkout/confirm` — host-only 4-step COD checkout bound to exact `cart_version` and snapshot hash (enforcing budget approval > host default & high-value second confirmation > ₹2,000, creating exactly one `Order` usable in `/orders` tracking/history)
+- **Privacy & combined guardrails:** Enforces strictest combined diet (`jain > veg > eggetarian > nonveg`) and union of allergen exclusions across all members conservatively without exposing any member's private allergy profile, diet, email, or delivery address to other participants.
+- **Frontend UI (`JoinGroupPage.tsx`, `GroupOrderPage.tsx`):** Forest-green `#263F34` / warm-white `#FAF9F6` editorial design, member initials, Copy/Revoke/Close controls, 4-second live polling, shared cart grouped by member, and host-only 4-step COD checkout.
+- **Database Migration (`backend/alembic/versions/0008_group_orders.py`):**
+  - Additive migration revising `0007_order_payment_method` (creates `group_orders`, `group_order_members`, `group_order_items`).
+  - **NOT yet applied to live Neon PostgreSQL.** After reviewing/backing up Neon, run:
+    ```bash
+    cd backend
+    ..\.venv\Scripts\alembic.exe -c alembic.ini upgrade head
+    ```
+- **Verification:**
+  - Backend `pytest`: **181 passed, 2 warnings, 0 failed in 129.38s** (including `test_group_orders_phase5d3.py` 3/3 passed with isolated SQLite Alembic `0008` round-trip).
+  - Frontend `tsc` (0 errors), Vitest (**10/10 files, 52/52 passed**), Vite build (`7.99s`).
+  - **Pending:** Live Neon migration approval (`0007` → `0008`) and two-browser-session live Chrome verification against `/groups/:groupId`.

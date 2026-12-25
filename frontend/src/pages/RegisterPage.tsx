@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { AuthLayout } from "../components/auth/AuthLayout";
 import { Alert } from "../components/ui/Alert";
@@ -8,6 +8,7 @@ import { Input } from "../components/ui/Input";
 import { Select } from "../components/ui/Select";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../lib/apiClient";
+import { getSafeRedirectPath, parseBudgetInput } from "../lib/formInputs";
 import {
   SUPPORTED_ALLERGENS,
   SUPPORTED_CITIES,
@@ -27,6 +28,8 @@ interface FieldErrors {
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = getSafeRedirectPath(location.state);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -60,9 +63,9 @@ export function RegisterPage() {
     }
     if (!city.trim()) next.city = "Select your delivery city.";
     if (defaultBudget.trim()) {
-      const parsed = Number(defaultBudget);
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        next.defaultBudget = "Budget must be a non-negative number.";
+      const parsed = parseBudgetInput(defaultBudget);
+      if (parsed.error) {
+        next.defaultBudget = parsed.error;
       }
     }
     setFieldErrors(next);
@@ -74,6 +77,12 @@ export function RegisterPage() {
     setError(null);
     if (!validate()) return;
 
+    const parsedBudget = parseBudgetInput(defaultBudget);
+    if (parsedBudget.error) {
+      setFieldErrors((prev) => ({ ...prev, defaultBudget: parsedBudget.error }));
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await register({
@@ -84,9 +93,9 @@ export function RegisterPage() {
         address: address.trim() ? address.trim() : undefined,
         diet,
         allergens,
-        default_budget: defaultBudget.trim() ? Number(defaultBudget) : undefined,
+        default_budget: parsedBudget.value,
       });
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -107,6 +116,7 @@ export function RegisterPage() {
           Already have an account?{" "}
           <Link
             to="/login"
+            state={location.state}
             className="text-forest font-medium hover:underline underline-offset-4"
           >
             Sign in
@@ -210,10 +220,10 @@ export function RegisterPage() {
 
         <Input
           label="Default order budget (INR)"
-          type="number"
+          type="text"
+          inputMode="decimal"
           name="default_budget"
-          min="0"
-          step="10"
+          autoComplete="off"
           placeholder="Optional, e.g. 500"
           hint="Orders above this amount require separate approval."
           value={defaultBudget}

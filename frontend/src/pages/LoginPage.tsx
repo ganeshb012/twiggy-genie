@@ -7,13 +7,13 @@ import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../lib/apiClient";
+import { getSafeRedirectPath } from "../lib/formInputs";
 
 export function LoginPage() {
   const { login, sessionExpired, clearSessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo =
-    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
+  const redirectTo = getSafeRedirectPath(location.state);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -70,6 +70,7 @@ export function LoginPage() {
           New to Twiggy Genie?{" "}
           <Link
             to="/register"
+            state={location.state}
             className="text-forest font-medium hover:underline underline-offset-4"
           >
             Create an account

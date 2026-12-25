@@ -8,6 +8,7 @@ import { MarkdownText } from "./MarkdownText";
 import { RestaurantCard } from "./RestaurantCard";
 import { ToolActivityRow } from "./ToolActivityRow";
 import { api } from "../../lib/apiClient";
+import { stripCatalogueIds } from "../../lib/displayText";
 import type { ChatTurnMessage, MCPRestaurantItem } from "../../types/chat";
 
 function pickBestVoice(
@@ -77,12 +78,14 @@ export function ChatMessageItem({
     setTtsState("idle");
   };
 
+  const displayContent = stripCatalogueIds(message.content);
+
   const handleListen = async () => {
     if (ttsState === "speaking") {
       handleStopSpeech();
       return;
     }
-    if (ttsState === "preparing" || !message.content.trim()) return;
+    if (ttsState === "preparing" || !displayContent.trim()) return;
 
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       setTtsNotice("Speech playback is not supported in this browser.");
@@ -93,7 +96,7 @@ export function ChatMessageItem({
     setTtsState("preparing");
 
     try {
-      const prepared = await api.voice.prepareSpeech(message.content);
+      const prepared = await api.voice.prepareSpeech(displayContent);
       const synth = window.speechSynthesis;
       synth.cancel();
 
@@ -134,7 +137,7 @@ export function ChatMessageItem({
     return (
       <article className="flex justify-end w-full min-w-0">
         <div className="max-w-[88%] sm:max-w-[78%] rounded-xl rounded-br-sm bg-forest-soft border border-forest/15 px-4 py-2.5 text-[14.5px] leading-6 text-ink whitespace-pre-wrap break-words">
-          {message.content}
+          {displayContent}
         </div>
       </article>
     );
@@ -176,8 +179,8 @@ export function ChatMessageItem({
         </p>
       )}
 
-      {message.content && (
-        <MarkdownText content={message.content} isStreaming={message.isStreaming} />
+      {displayContent && (
+        <MarkdownText content={displayContent} isStreaming={message.isStreaming} />
       )}
 
       {allRestaurants.length > 0 && (

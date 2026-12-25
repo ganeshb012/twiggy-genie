@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
 import { CartProvider } from "../context/CartContext";
@@ -8,9 +9,11 @@ import type { ChatTurnMessage } from "../types/chat";
 
 function renderWithProviders(ui: React.ReactElement) {
   return render(
-    <AuthProvider>
-      <CartProvider>{ui}</CartProvider>
-    </AuthProvider>
+    <MemoryRouter>
+      <AuthProvider>
+        <CartProvider>{ui}</CartProvider>
+      </AuthProvider>
+    </MemoryRouter>
   );
 }
 
@@ -22,7 +25,7 @@ describe("ChatMessageItem", () => {
       content: [
         "## Top Picks",
         "",
-        "Try **Masala Dosa** or *Idli* (`D0011`).",
+        "Try **Masala Dosa** or *Idli* (`sambar`).",
         "",
         "- Fast delivery",
         "- Mild spice",
@@ -42,7 +45,7 @@ describe("ChatMessageItem", () => {
     expect(screen.getByRole("heading", { name: "Top Picks" })).toBeInTheDocument();
     expect(screen.getByText("Masala Dosa").tagName).toBe("STRONG");
     expect(screen.getByText("Idli").tagName).toBe("EM");
-    expect(screen.getByText("D0011").tagName).toBe("CODE");
+    expect(screen.getByText("sambar").tagName).toBe("CODE");
     expect(container.querySelectorAll("ul li")).toHaveLength(2);
     expect(container.querySelectorAll("ol li")).toHaveLength(2);
     expect(screen.getByText(/<script>window\.__xss=1<\/script>/)).toBeInTheDocument();

@@ -205,9 +205,26 @@ def _call_gemini_prepare_speech(text: str) -> dict[str, Any]:
     return _parse_json_object(resp.text or "")
 
 
+_CATALOGUE_ID_PAREN_RE = re.compile(
+    r"[ \t]*\(\s*(?:(?:restaurant_id|dish_id|id)\s*[:=]\s*)?(?:R\d{3}|D\d{4})\s*\)"
+)
+_CATALOGUE_ID_STANDALONE_RE = re.compile(r"(?<![\w#-])(?:R\d{3}|D\d{4})(?![\w-])")
+
+
+def _strip_catalogue_ids(text: str) -> str:
+    """Remove internal catalogue IDs (R005, D0417) so TTS never reads them aloud."""
+    if not _CATALOGUE_ID_STANDALONE_RE.search(text):
+        return text
+    cleaned = _CATALOGUE_ID_PAREN_RE.sub("", text)
+    cleaned = _CATALOGUE_ID_STANDALONE_RE.sub("", cleaned)
+    cleaned = re.sub(r" {2,}", " ", cleaned)
+    cleaned = re.sub(r" +([.,:;!?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
 def _heuristic_prepare_speech(text: str) -> PrepareSpeechResponse:
     """Fast local fallback when input is clearly pure Devanagari or plain English."""
-    cleaned = re.sub(r"[*_`#]+", "", text)
+    cleaned = _strip_catalogue_ids(re.sub(r"[*_`#]+", "", text))
     cleaned = re.sub(r"^\s*[-•]\s+", "", cleaned, flags=re.MULTILINE).strip()
     has_dev = bool(_DEVANAGARI_RE.search(cleaned))
     if has_dev:
@@ -321,7 +338,7 @@ async def prepare_speech(
     transliterated to natural Devanagari for ``mr-IN`` / ``hi-IN`` speech synthesis
     instead of being read awkwardly with an English accent.
     """
-    raw_text = payload.text.strip()
+    raw_text = _strip_catalogue_ids(payload.text.strip())
     has_dev = bool(_DEVANAGARI_RE.search(raw_text))
 
     # Fast path for pure Devanagari (already natively readable by mr-IN/hi-IN voices)
@@ -333,7 +350,7 @@ async def prepare_speech(
             asyncio.to_thread(_call_gemini_prepare_speech, raw_text),
             timeout=15.0,
         )
-        spoken_text = str(parsed.get("spoken_text") or "").strip()
+        spoken_text = _strip_catalogue_ids(str(parsed.get("spoken_text") or "").strip())
         lang = str(parsed.get("lang") or "en-IN").strip()
         if lang not in ("mr-IN", "hi-IN", "en-IN"):
             lang = "hi-IN" if _DEVANAGARI_RE.search(spoken_text) else "en-IN"

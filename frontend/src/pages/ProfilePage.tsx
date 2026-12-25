@@ -8,6 +8,7 @@ import { Input } from "../components/ui/Input";
 import { Select } from "../components/ui/Select";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError, formatDecimalInput } from "../lib/apiClient";
+import { parseBudgetInput } from "../lib/formInputs";
 import {
   SUPPORTED_ALLERGENS,
   SUPPORTED_CITIES,
@@ -113,12 +114,12 @@ export function ProfilePage() {
     };
 
     if (defaultBudget.trim()) {
-      const parsedBudget = Number(defaultBudget);
-      if (!Number.isFinite(parsedBudget) || parsedBudget < 0) {
-        setError("Default budget must be a non-negative number.");
+      const parsedBudget = parseBudgetInput(defaultBudget);
+      if (parsedBudget.error) {
+        setError(parsedBudget.error);
         return;
       }
-      payload.default_budget = parsedBudget;
+      payload.default_budget = parsedBudget.value;
     } else {
       payload.default_budget = null;
     }
@@ -225,10 +226,10 @@ export function ProfilePage() {
               />
               <Input
                 label="Default budget (INR)"
-                type="number"
+                type="text"
+                inputMode="decimal"
                 name="default_budget"
-                min="0"
-                step="10"
+                autoComplete="off"
                 placeholder="No default limit"
                 hint="Leave blank for no default budget limit."
                 value={defaultBudget}

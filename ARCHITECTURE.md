@@ -179,6 +179,14 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Backend Extension:** Added backward-compatible `order_tracking` SSE event (`backend/app/schemas/chat.py`, `order_agent.py`) emitting allowlisted MCP `track_order` outputs and persisting `tracked_order` in assistant message metadata.
 - **Frontend Tracking Layer:** `src/types/order.ts`, `api.orders` (`apiClient.ts`), `src/lib/orderStreamClient.ts` (authenticated fetch SSE + `Last-Event-ID` reconnect), `src/components/orders/OrderTrackingCard.tsx` (reused in chat and history), and `src/pages/OrdersPage.tsx` (`/orders` linked from `AppShell`).
 
+### Phase 5D3 Shared Group Ordering
+- **Backend Layer:** `backend/app/models/group_order.py` (`GroupOrder`, `GroupOrderMember`, `GroupOrderItem`), `backend/app/services/group_order.py`, and `backend/app/api/groups.py` (`/api/groups*`).
+- **Isolation & Safety:** Group carts are completely separate from personal `carts`/`cart_items`. Invite tokens are generated with `secrets.token_urlsafe(32)` and stored as SHA-256 hashes with expiry and revocation. Duplicate joins are prevented via direct DB lookup, `populate_existing=True`, and `IntegrityError` handling.
+- **Privacy & Guardrails:** Combined group restrictions compute the strictest diet (`jain > veg > eggetarian > nonveg`) and union of allergen exclusions across members without exposing individual profiles, allergies, emails, or addresses. Any member join or item edit increments `cart_version` and invalidates stale checkout previews.
+- **Host-Only Checkout:** Reuses COD-only validation, server-side pricing, order-specific budget approval, and high-value (> ₹2,000) second confirmation, creating exactly one `Order` compatible with existing lifecycle tracking and order history.
+- **Frontend Layer:** `frontend/src/types/group.ts`, `api.groups` (`apiClient.ts`), `JoinGroupPage.tsx` (`/groups/join/:token`), `GroupOrderPage.tsx` (`/groups/:groupId` with 4s polling), and **`Group order`** trigger on `RestaurantCard.tsx`.
+- **Migration Status:** Additive Alembic migration `0008_group_orders.py` (revises `0007_order_payment_method`) is round-trip verified on isolated SQLite and **pending explicit user approval before applying to live Neon PostgreSQL**.
+
 ## 3. Database Design (12 Tables)
 
 1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)

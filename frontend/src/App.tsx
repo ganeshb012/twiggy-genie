@@ -7,6 +7,8 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { GroupOrderPage } from "./pages/GroupOrderPage";
+import { JoinGroupPage } from "./pages/JoinGroupPage";
 
 export default function App() {
   return (
@@ -37,6 +39,22 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <OrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/groups/join/:token"
+              element={
+                <ProtectedRoute>
+                  <JoinGroupPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/groups/:groupId"
+              element={
+                <ProtectedRoute>
+                  <GroupOrderPage />
                 </ProtectedRoute>
               }
             />

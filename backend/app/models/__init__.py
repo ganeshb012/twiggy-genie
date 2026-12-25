@@ -14,6 +14,11 @@ from backend.app.models.order import (
     OrderStatusHistory,
 )
 from backend.app.models.feedback import OrderFeedback
+from backend.app.models.group_order import (
+    GroupOrder,
+    GroupOrderItem,
+    GroupOrderMember,
+)
 from backend.app.models.user import User, UserProfile
 
 __all__ = [
@@ -28,6 +33,9 @@ __all__ = [
     "OrderConfirmation",
     "OrderStatusHistory",
     "OrderFeedback",
+    "GroupOrder",
+    "GroupOrderMember",
+    "GroupOrderItem",
     "Conversation",
     "Message",
     "PendingAgentConfirmation",

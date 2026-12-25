@@ -12,6 +12,7 @@ from backend.app.api.checkout import router as checkout_router
 from backend.app.api.chat import router as chat_router
 from backend.app.api.conversations import router as conversations_router
 from backend.app.api.eval import router as eval_router
+from backend.app.api.groups import router as groups_router
 from backend.app.api.health import router as health_router
 from backend.app.api.orders import router as orders_router
 from backend.app.api.order_stream import router as order_stream_router
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations_router)
     app.include_router(chat_router)
     app.include_router(voice_router)
+    app.include_router(groups_router)
 
     # Mount the official MCP Streamable HTTP endpoint at exact path /mcp (no redirect, no /mcp/mcp).
     app.router.routes.append(
