@@ -273,3 +273,15 @@ This file records actual AI-assisted engineering work performed during developme
   - `npm test`: **5 test files, 19 passed in `11.30s`**.
   - Backend pytest: **142 passed** (full run) + **`test_checkout_phase5c2.py`: 2 passed in `2.55s`** (total **144/144 passing**).
 - **Limitations:** No payment integration, no GPS/maps, no live order tracking SSE UI yet.
+
+## Phase 5C2.1 — UAT Bug Fixes & Conversational UX Refinement (2026-12-25)
+
+### AI-Assisted Work
+- **Completed real Chrome 159 UAT audit** (18/18 steps passed, synthetic account cleaned up) uncovering 3 medium UX bugs and several polish opportunities.
+- **Backend fixes:** Persisted sanitized `catalogue_results` in assistant message metadata (`backend/app/agents/order_agent.py`), added safe deterministic pure-greeting fast-path, and added whole-rupee formatting guidance in `prompts.py`.
+- **Frontend fixes:** Cleared obsolete budget notices on empty cart/order placed (`CartContext.tsx`), anchored order success cards chronologically (`WorkspacePage.tsx`), restored discovery cards on reload (`WorkspacePage.tsx`), added `Awaiting approval` dish state and removed raw dish IDs (`DishCard.tsx`), distinguished `Saved budget` vs `Approved limit` + pending dish name (`InlineBudgetApprovalCard.tsx`, `CartPanel.tsx`), capped initial cards at 6 with `Show more` (`ChatMessageItem.tsx`), added `#XXXXXXXX` + `Copy ID` (`ConfirmationNotice.tsx`, `CheckoutFlowCard.tsx`), added `autoComplete` attributes (`ProfilePage.tsx`, `CheckoutFlowCard.tsx`), and refined `320px` header sizing (`AppShell.tsx`).
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `7.44s` (`dist/assets/index-B4hlnB0d.js` `378.79 kB` / `113.72 kB` gzip).
+  - `npm test`: **5 test files, 21 passed in `9.70s`**.
+  - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `100.83s`**.

@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from "react";
 import {
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   MapPin,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
 } from "lucide-react";
+import { formatShortOrderRef } from "../chat/ConfirmationNotice";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -53,6 +56,7 @@ export function CheckoutFlowCard({
   const [preview, setPreview] = useState<CheckoutPreviewResponse | null>(null);
   const [stage, setStage] = useState<ConfirmationStage>("initial");
   const [placedOrder, setPlacedOrder] = useState<PlacedOrderSummary | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -156,24 +160,52 @@ export function CheckoutFlowCard({
         aria-label="Order placed"
         className="rounded-xl bg-forest-soft border border-forest/25 p-5 space-y-3 max-w-[540px]"
       >
-        <div className="flex items-start gap-2.5">
-          <CheckCircle2 className="h-5 w-5 text-forest shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="space-y-1 min-w-0">
-            <h3 className="text-[15px] font-medium text-forest">
-              Order placed successfully
-            </h3>
-            <p className="text-[13px] text-ink-secondary">
-              Order <span className="font-medium text-ink">{placedOrder.order_id}</span> ·{" "}
-              <span className="tabular-nums font-medium text-ink">
-                {formatCurrency(placedOrder.total)}
-              </span>{" "}
-              · ETA {placedOrder.estimated_eta_minutes} min
-            </p>
-            <p className="text-[12.5px] text-ink-tertiary">
-              Delivering to: {placedOrder.delivery_address.address},{" "}
-              {placedOrder.delivery_address.city}
-            </p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CheckCircle2 className="h-5 w-5 text-forest shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1 min-w-0">
+              <h3 className="text-[15px] font-medium text-forest">
+                Order placed successfully
+              </h3>
+              <p className="text-[13px] text-ink-secondary">
+                Order{" "}
+                <span className="font-medium text-ink tabular-nums" title={placedOrder.order_id}>
+                  {formatShortOrderRef(placedOrder.order_id)}
+                </span>{" "}
+                ·{" "}
+                <span className="tabular-nums font-medium text-ink">
+                  {formatCurrency(placedOrder.total)}
+                </span>{" "}
+                · ETA {placedOrder.estimated_eta_minutes} min
+              </p>
+              <p className="text-[12.5px] text-ink-tertiary">
+                Delivering to: {placedOrder.delivery_address.address},{" "}
+                {placedOrder.delivery_address.city}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(placedOrder.order_id).catch(() => {});
+              setCopiedId(true);
+              window.setTimeout(() => setCopiedId(false), 1500);
+            }}
+            aria-label="Copy full order ID"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-forest/25 bg-canvas text-[11.5px] font-medium text-forest hover:bg-white shrink-0 cursor-pointer"
+          >
+            {copiedId ? (
+              <>
+                <Check className="h-3 w-3" aria-hidden="true" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3" aria-hidden="true" />
+                Copy ID
+              </>
+            )}
+          </button>
         </div>
         <div className="flex justify-end">
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>
@@ -362,6 +394,7 @@ export function CheckoutFlowCard({
               <Input
                 label="Delivery address (for this order only)"
                 name="checkout_address"
+                autoComplete="street-address"
                 placeholder="Flat, building, street, area"
                 value={addrLine}
                 onChange={(e) => setAddrLine(e.target.value)}

@@ -275,7 +275,8 @@ describe("Phase 5C2 InlineBudgetApprovalCard & CheckoutFlowCard", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Order placed successfully")).toBeInTheDocument();
-      expect(screen.getByText("ORD-5C2-1")).toBeInTheDocument();
+      expect(screen.getByText("#ORD-5C2-")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /copy full order id/i })).toBeInTheDocument();
     });
   });
 });

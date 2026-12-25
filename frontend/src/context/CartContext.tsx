@@ -27,8 +27,10 @@ export interface StagedBudgetApproval {
   cartId: string;
   cartVersion: number;
   budgetLimit: number;
+  originalProfileBudget: number | null;
   projectedTotal: number;
   extraAmount: number;
+  dishName?: string;
   pendingAction: PendingBudgetCartAction;
 }
 
@@ -47,6 +49,7 @@ interface CartContextValue {
   pendingBudgetApproval: StagedBudgetApproval | null;
   budgetApprovedNotice: string | null;
   clearError: () => void;
+  clearBudgetApprovedNotice: () => void;
   dismissBudgetApproval: () => void;
   approveBudgetIncrease: () => Promise<boolean>;
   isDishPending: (dishId: string) => boolean;
@@ -55,8 +58,8 @@ interface CartContextValue {
   refreshCart: (conversationIdOverride?: string | null) => Promise<void>;
   setActiveConversationId: (conversationId: string | null) => void;
   applyAuthoritativeCart: (incoming: CartResponse, options?: ApplyCartOptions) => boolean;
-  addItem: (payload: CartAddItemRequest) => Promise<boolean>;
-  updateItemQuantity: (dishId: string, quantity: number) => Promise<boolean>;
+  addItem: (payload: CartAddItemRequest, dishName?: string) => Promise<boolean>;
+  updateItemQuantity: (dishId: string, quantity: number, dishName?: string) => Promise<boolean>;
   removeItem: (dishId: string) => Promise<boolean>;
   clearCart: () => Promise<boolean>;
 }
@@ -92,7 +95,8 @@ function roundMoney(value: number): number {
 function stageFromExplicitBudgetError(
   err: ApiError,
   currentCart: CartResponse | null,
-  pendingAction: PendingBudgetCartAction
+  pendingAction: PendingBudgetCartAction,
+  dishName?: string
 ): StagedBudgetApproval | null {
   if (err.code !== "EXPLICIT_BUDGET_EXCEEDED" || !currentCart?.cart_id) {
     return null;
@@ -104,12 +108,20 @@ function stageFromExplicitBudgetError(
   }
   const extraAmount = roundMoney(Math.max(0, projectedRaw - limitRaw));
   if (extraAmount <= 0) return null;
+  const origRaw = Number(currentCart.budget.default_profile_budget);
   return {
     cartId: currentCart.cart_id,
     cartVersion: currentCart.cart_version,
     budgetLimit: roundMoney(limitRaw),
+    originalProfileBudget:
+      currentCart.budget.default_profile_budget !== null && Number.isFinite(origRaw)
+        ? roundMoney(origRaw)
+        : null,
     projectedTotal: roundMoney(projectedRaw),
     extraAmount,
+    dishName:
+      dishName ||
+      currentCart.items.find((i) => i.dish_id === pendingAction.dish_id)?.dish_name,
     pendingAction,
   };
 }
@@ -160,6 +172,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       mutationEpochRef.current += 1;
       cartRef.current = incoming;
       setCart(incoming);
+      if (!incoming.cart_id || incoming.items.length === 0) {
+        setPendingBudgetApproval(null);
+        setBudgetApprovedNotice(null);
+      }
       return true;
     },
     []
@@ -217,7 +233,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated, token, refreshCart]);
 
   const addItem = useCallback(
-    async (payload: CartAddItemRequest): Promise<boolean> => {
+    async (payload: CartAddItemRequest, dishName?: string): Promise<boolean> => {
       const dishId = payload.dish_id;
       if (!dishId || pendingRef.current.has(dishId) || clearingRef.current || approvingRef.current) {
         return false;
@@ -236,12 +252,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (err: unknown) {
         if (err instanceof ApiError) {
-          const staged = stageFromExplicitBudgetError(err, cartRef.current, {
-            action: "add_item",
-            dish_id: payload.dish_id,
-            restaurant_id: payload.restaurant_id ?? null,
-            quantity: payload.quantity ?? 1,
-          });
+          const staged = stageFromExplicitBudgetError(
+            err,
+            cartRef.current,
+            {
+              action: "add_item",
+              dish_id: payload.dish_id,
+              restaurant_id: payload.restaurant_id ?? null,
+              quantity: payload.quantity ?? 1,
+            },
+            dishName
+          );
           if (staged) {
             setPendingBudgetApproval(staged);
             return false;
@@ -259,7 +280,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const updateItemQuantity = useCallback(
-    async (dishId: string, quantity: number): Promise<boolean> => {
+    async (dishId: string, quantity: number, dishName?: string): Promise<boolean> => {
       if (!dishId || pendingRef.current.has(dishId) || clearingRef.current || approvingRef.current) {
         return false;
       }
@@ -281,11 +302,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (err: unknown) {
         if (err instanceof ApiError) {
-          const staged = stageFromExplicitBudgetError(err, cartRef.current, {
-            action: "update_item",
-            dish_id: dishId,
-            quantity,
-          });
+          const staged = stageFromExplicitBudgetError(
+            err,
+            cartRef.current,
+            {
+              action: "update_item",
+              dish_id: dishId,
+              quantity,
+            },
+            dishName
+          );
           if (staged) {
             setPendingBudgetApproval(staged);
             return false;
@@ -448,6 +474,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
+  const clearBudgetApprovedNotice = useCallback(() => setBudgetApprovedNotice(null), []);
 
   const isDishPending = useCallback(
     (dishId: string) => pendingDishIds.has(dishId),
@@ -481,6 +508,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       pendingBudgetApproval,
       budgetApprovedNotice,
       clearError,
+      clearBudgetApprovedNotice,
       dismissBudgetApproval,
       approveBudgetIncrease,
       isDishPending,
@@ -504,6 +532,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       pendingBudgetApproval,
       budgetApprovedNotice,
       clearError,
+      clearBudgetApprovedNotice,
       dismissBudgetApproval,
       approveBudgetIncrease,
       isDishPending,

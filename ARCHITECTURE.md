@@ -170,6 +170,11 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Backend (`backend/app/api/checkout.py`, `services/order.py`):** Adds `POST /api/checkout/{preview,confirm,cancel}` keeping raw `confirmation_id` tokens strictly inside encrypted `DatabasePendingConfirmationStore`. Supports optional order-specific `delivery_override` validated against supported cities and restaurant deliverability without altering `user_profile.address`.
 - **Frontend (`src/components/checkout/{InlineBudgetApprovalCard,CheckoutFlowCard}.tsx`, `types/checkout.ts`):** Inline budget approval card shares single `CartContext` state with `CartPanel`. `CheckoutFlowCard` guides users through Cart Review → Delivery Address Confirmation (saved/edit/new) → Authoritative Final Preview → Explicit Stage-Aware Placement.
 
+### Phase 5C2.1 UAT Refinements
+- **Persisted Discovery Cards:** `order_agent.py` saves sanitized `catalogue_results` in assistant message metadata; `WorkspacePage.tsx` hydrates cards on reload while backend mutations always revalidate live DB prices & availability.
+- **Greeting Fast-Path:** Pure greetings without pending confirmations or ordering intents bypass unnecessary LLM round-trips cleanly (`iterations=0`, zero fabricated tool calls).
+- **UX Polish:** Initial 6-card cap with `Show more`, chronological `orderPlaced` turn anchoring, automatic clearing of stale budget notices, `Awaiting approval` dish card badge, short `#XXXXXXXX` order ref with `Copy ID`, and form `autoComplete` attributes.
+
 ## 3. Database Design (12 Tables)
 
 1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)

@@ -188,6 +188,7 @@ export function ProfilePage() {
               <Input
                 label="Full name"
                 name="name"
+                autoComplete="name"
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
@@ -199,6 +200,7 @@ export function ProfilePage() {
                 label="Email address"
                 type="email"
                 name="email"
+                autoComplete="email"
                 value={profile?.email ?? ""}
                 disabled
                 hint="Email cannot be changed."
@@ -240,6 +242,7 @@ export function ProfilePage() {
             <Input
               label="Street address"
               name="address"
+              autoComplete="street-address"
               placeholder="House/flat number, street, area"
               value={address}
               onChange={(e) => {

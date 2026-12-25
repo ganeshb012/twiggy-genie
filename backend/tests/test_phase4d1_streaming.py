@@ -364,6 +364,53 @@ def test_sse_emits_structured_catalogue_results(client, db_session):
         assert cat_events[1]["tool"] == "get_menu"
         assert cat_events[1]["kind"] == "menu"
         assert cat_events[1]["data"]["items"][0]["id"] == "D0011"
+        # Verify sanitized catalogue_results persisted in assistant message metadata
+        conv_detail = client.get(f"/api/conversations/{conv_id}", headers=hdr).json()
+        assistant_msgs = [m for m in conv_detail["messages"] if m["role"] == "assistant"]
+        assert assistant_msgs
+        saved_cat = assistant_msgs[-1]["metadata"].get("catalogue_results") or []
+        assert len(saved_cat) == 2
+        assert saved_cat[0]["kind"] == "restaurants"
+        assert saved_cat[1]["kind"] == "menu"
+    finally:
+        for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
+            if hasattr(client.app.state, attr):
+                delattr(client.app.state, attr)
+
+
+def test_sse_greeting_fast_path_skips_llm(client, db_session):
+    """Pure greetings respond deterministically without LLM latency or fake tool calls."""
+    tok, _uid = _new_user_token(client, city="Pune", diet="veg", budget=500)
+    hdr = {"Authorization": f"Bearer {tok}"}
+    conv_id = client.post("/api/conversations", json={"title": "Greeting"}, headers=hdr).json()["id"]
+
+    sf = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    enc_key = Fernet.generate_key().decode("utf-8")
+    client.app.state.chat_confirmation_store = DatabasePendingConfirmationStore(
+        sf, enc_key, jwt_secret="jwt-secret-different"
+    )
+    client.app.state.chat_db_factory = sf
+
+    class _MustNotCallLLM:
+        def bind_tools(self, _schemas):
+            raise AssertionError("LLM should not be called for pure greeting")
+
+    client.app.state.chat_llm = _MustNotCallLLM()
+    try:
+        resp = client.post(
+            "/api/chat/stream",
+            json={
+                "conversation_id": conv_id,
+                "message": "Hello",
+                "client_request_id": f"req-{uuid.uuid4().hex}",
+            },
+            headers=hdr,
+        )
+        assert resp.status_code == 200
+        evs = _parse_sse(resp.text)
+        assert any(e == "text_delta" for e, _ in evs)
+        assert not any(e == "tool_started" for e, _ in evs)
+        assert evs[-1][0] == "done"
     finally:
         for attr in ("chat_mcp_client", "chat_llm", "chat_confirmation_store", "chat_db_factory"):
             if hasattr(client.app.state, attr):

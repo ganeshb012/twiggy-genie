@@ -380,3 +380,19 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - `npm test` (Vitest + RTL): **5 test files passed, 19/19 tests passed in `11.30s`**.
   - Backend pytest: **142 passed** (full run) + **`test_checkout_phase5c2.py`: 2 passed in `2.55s`** (total **144/144 passing**).
 - **Scope Boundary:** No payment integration, no live GPS/geolocation/maps, no live order tracking UI yet.
+
+## Phase 5C2.1 Status — UAT Bug Fixes & Conversational UX Refinement
+
+- **Cleared stale budget approval notices:** `CartContext` now clears `budgetApprovedNotice` and `pendingBudgetApproval` whenever the cart empties (order placement, clear, or reset), and `onOrderPlaced` clears notices immediately.
+- **Chronological order success card:** `CheckoutFlowCard` appends the order confirmation card directly inside `messages` via `onOrderPlaced` so follow-up messages appear *below* it.
+- **Persisted restaurant & dish cards:** `order_agent.py` persists sanitized `catalogue_results` in assistant message metadata; `WorkspacePage.tsx` restores interactive restaurant and dish cards on refresh/conversation reopen (prices/availability are always revalidated on mutation).
+- **Pending dish & clearer budget labels:** `DishCard` shows **`Awaiting approval`** for staged over-budget dishes (raw dish IDs removed from visible card footer). `InlineBudgetApprovalCard` names the pending dish and separates `Saved budget` vs `Approved limit` vs `Proposed` vs `Extra needed`.
+- **Card pagination (`Show more`):** `ChatMessageItem` displays the first **6** restaurant/dish cards with a functional **`Show more` / `Show fewer`** toggle.
+- **Short order ref + `Copy ID`:** Order cards display `#XXXXXXXX` with a **`Copy ID`** button for the full UUID.
+- **Deterministic greeting fast-path:** Pure greetings (`"Hello"`, `"Hi"`, `"Namaste"`, etc.) respond immediately without a ~12s LLM round-trip (only when no pending confirmation or food/budget intent exists).
+- **Polish:** Added `autoComplete` attributes, consistent whole-rupee prompt formatting (`₹286`), and tighter narrow-mobile header sizing (`320px`).
+- **Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `7.44s` (`dist/assets/index-B4hlnB0d.js` `378.79 kB` / `113.72 kB` gzip).
+  - `npm test` (Vitest + RTL): **5 test files passed, 21/21 tests passed in `9.70s`**.
+  - Complete backend pytest suite: **145 passed, 1 warning, 0 failed in `100.83s`**.

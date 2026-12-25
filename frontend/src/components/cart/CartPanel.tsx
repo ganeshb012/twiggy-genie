@@ -68,7 +68,9 @@ export function CartPanel({ onCloseMobile, onReviewOrder }: CartPanelProps) {
     if (pendingBudgetApproval) {
       return {
         budgetLimit: pendingBudgetApproval.budgetLimit,
+        originalProfileBudget: pendingBudgetApproval.originalProfileBudget,
         extraAmount: pendingBudgetApproval.extraAmount,
+        dishName: pendingBudgetApproval.dishName,
         isStagedExplicit: true,
       };
     }
@@ -84,7 +86,12 @@ export function CartPanel({ onCloseMobile, onReviewOrder }: CartPanelProps) {
       if (Number.isFinite(cap) && Number.isFinite(total) && total > cap) {
         return {
           budgetLimit: cap,
+          originalProfileBudget:
+            budget.default_profile_budget !== null
+              ? Number(budget.default_profile_budget)
+              : null,
           extraAmount: Math.round((total - cap + Number.EPSILON) * 100) / 100,
+          dishName: undefined as string | undefined,
           isStagedExplicit: false,
         };
       }

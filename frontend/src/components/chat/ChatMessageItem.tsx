@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { Alert } from "../ui/Alert";
 import { ConfirmationNotice } from "./ConfirmationNotice";
 import { DishCard } from "./DishCard";
@@ -5,6 +7,8 @@ import { MarkdownText } from "./MarkdownText";
 import { RestaurantCard } from "./RestaurantCard";
 import { ToolActivityRow } from "./ToolActivityRow";
 import type { ChatTurnMessage, MCPRestaurantItem } from "../../types/chat";
+
+const INITIAL_CARD_LIMIT = 6;
 
 interface ChatMessageItemProps {
   message: ChatTurnMessage;
@@ -17,6 +21,9 @@ export function ChatMessageItem({
   disableActions = false,
   onViewMenu,
 }: ChatMessageItemProps) {
+  const [showAllRestaurants, setShowAllRestaurants] = useState(false);
+  const [showAllDishes, setShowAllDishes] = useState(false);
+
   if (message.role === "user") {
     return (
       <article className="flex justify-end w-full min-w-0">
@@ -27,8 +34,18 @@ export function ChatMessageItem({
     );
   }
 
-  const hasRestaurants = Boolean(message.restaurants && message.restaurants.length > 0);
-  const hasMenuItems = Boolean(message.menu && message.menu.items.length > 0);
+  const allRestaurants = message.restaurants ?? [];
+  const visibleRestaurants = showAllRestaurants
+    ? allRestaurants
+    : allRestaurants.slice(0, INITIAL_CARD_LIMIT);
+  const hiddenRestaurantCount = Math.max(0, allRestaurants.length - visibleRestaurants.length);
+
+  const allDishes = message.menu?.items ?? [];
+  const visibleDishes = showAllDishes
+    ? allDishes
+    : allDishes.slice(0, INITIAL_CARD_LIMIT);
+  const hiddenDishCount = Math.max(0, allDishes.length - visibleDishes.length);
+
   const showThinking =
     message.isStreaming &&
     !message.content &&
@@ -57,37 +74,79 @@ export function ChatMessageItem({
         <MarkdownText content={message.content} isStreaming={message.isStreaming} />
       )}
 
-      {hasRestaurants && (
-        <section
-          aria-label="Recommended restaurants"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"
-        >
-          {message.restaurants!.map((restaurant) => (
-            <RestaurantCard
-              key={restaurant.id}
-              restaurant={restaurant}
-              disabled={disableActions}
-              onViewMenu={onViewMenu}
-            />
-          ))}
+      {allRestaurants.length > 0 && (
+        <section aria-label="Recommended restaurants" className="space-y-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {visibleRestaurants.map((restaurant) => (
+              <RestaurantCard
+                key={restaurant.id}
+                restaurant={restaurant}
+                disabled={disableActions}
+                onViewMenu={onViewMenu}
+              />
+            ))}
+          </div>
+
+          {allRestaurants.length > INITIAL_CARD_LIMIT && (
+            <button
+              type="button"
+              onClick={() => setShowAllRestaurants((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-forest hover:text-forest-hover cursor-pointer"
+            >
+              {showAllRestaurants ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show fewer restaurants
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show more ({hiddenRestaurantCount} more)
+                </>
+              )}
+            </button>
+          )}
         </section>
       )}
 
-      {hasMenuItems && message.menu && (
-        <section aria-label={`Menu for ${message.menu.restaurant.name}`} className="space-y-2.5 pt-1">
+      {allDishes.length > 0 && message.menu && (
+        <section
+          aria-label={`Menu for ${message.menu.restaurant.name}`}
+          className="space-y-2.5 pt-1"
+        >
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-[13px] font-medium text-ink">
               {message.menu.restaurant.name} — Menu
             </h3>
             <span className="text-[12px] text-ink-tertiary tabular-nums">
-              {message.menu.items.length} shown
+              {visibleDishes.length} of {allDishes.length}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {message.menu.items.map((dish) => (
+            {visibleDishes.map((dish) => (
               <DishCard key={dish.id} dish={dish} />
             ))}
           </div>
+
+          {allDishes.length > INITIAL_CARD_LIMIT && (
+            <button
+              type="button"
+              onClick={() => setShowAllDishes((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-forest hover:text-forest-hover cursor-pointer"
+            >
+              {showAllDishes ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show fewer dishes
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show more ({hiddenDishCount} more)
+                </>
+              )}
+            </button>
+          )}
         </section>
       )}
 

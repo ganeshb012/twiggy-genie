@@ -145,6 +145,7 @@ def _build_order_agent_graph(
     tool_schemas: list[dict[str, Any]],
     confirmation_store: Any,
     memory: Any | None = None,
+    captured_catalogue: list[dict[str, Any]] | None = None,
     on_event: Any | None = None,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
@@ -350,14 +351,17 @@ def _build_order_agent_graph(
                 {"tool": name, "ok": True},
             )
             if name in {"search_restaurants", "get_menu"}:
+                cat_entry = {
+                    "tool": name,
+                    "kind": "restaurants" if name == "search_restaurants" else "menu",
+                    "data": safe_result,
+                }
+                if captured_catalogue is not None:
+                    captured_catalogue.append(cat_entry)
                 await _emit(
                     on_event,
                     "catalogue_results",
-                    {
-                        "tool": name,
-                        "kind": "restaurants" if name == "search_restaurants" else "menu",
-                        "data": safe_result,
-                    },
+                    cat_entry,
                 )
             if name in MUTATING_CART_TOOLS:
                 await _emit(
@@ -428,12 +432,21 @@ def _persist_turn(
     conversation_id: str,
     assistant_text: str,
     tool_trace: list[dict[str, Any]] | None = None,
+    catalogue_results: list[dict[str, Any]] | None = None,
     status: str = "ok",
     error: str | None = None,
 ) -> None:
     if db_session_factory is None:
         return
     from backend.app.services.conversation import append_message
+
+    meta: dict[str, Any] = {
+        "status": status,
+        "tool_trace": list(tool_trace or []),
+        "error": error,
+    }
+    if catalogue_results:
+        meta["catalogue_results"] = list(catalogue_results)
 
     with db_session_factory() as db:
         append_message(
@@ -442,11 +455,7 @@ def _persist_turn(
             conversation_id,
             "assistant",
             assistant_text,
-            metadata={
-                "status": status,
-                "tool_trace": list(tool_trace or []),
-                "error": error,
-            },
+            metadata=meta,
         )
 
 
@@ -505,6 +514,8 @@ async def run_order_agent_turn(
                 metadata={"client_request_id": client_request_id} if client_request_id else None,
             )
 
+    captured_catalogue: list[dict[str, Any]] = []
+
     def _finish(result: OrderAgentTurnResult) -> OrderAgentTurnResult:
         _persist_turn(
             active_db_factory,
@@ -512,12 +523,41 @@ async def run_order_agent_turn(
             conversation_id=conversation_id,
             assistant_text=result.response_text,
             tool_trace=result.tool_trace,
+            catalogue_results=captured_catalogue if captured_catalogue else None,
             status=result.status,
             error=result.error,
         )
         return result
 
     pending = await confirmation_store.get(user_id, conversation_id)
+
+    # Safe deterministic fast-path for pure greetings ONLY (no pending confirmation,
+    # no food/budget/order intent). Avoids a ~12s LLM round-trip on "Hello" / "Hi".
+    if pending is None:
+        import re as _re
+
+        cleaned_greet = (user_message or "").strip()
+        if _re.fullmatch(
+            r"(?:hi+|hello+|hey+|good\s+(?:morning|afternoon|evening)|namaste|namaskar|नमस्ते|नमस्कार)[!.\s]*",
+            cleaned_greet,
+            _re.IGNORECASE,
+        ):
+            is_devanagari = bool(_re.search(r"[\u0900-\u097F]", cleaned_greet))
+            reply = (
+                "नमस्ते! आज आप क्या खाना चाहेंगे? आप बजट, पसंद या रेस्टोरेंट का नाम बता सकते हैं।"
+                if is_devanagari
+                else "Hello! What are you in the mood for today? Tell me a cuisine, dish, or budget and I'll find great open options nearby."
+            )
+            await _emit(on_event, "text_delta", {"delta": reply})
+            return _finish(
+                OrderAgentTurnResult(
+                    response_text=reply,
+                    status="ok",
+                    tool_trace=[],
+                    iterations=0,
+                    messages=[AIMessage(content=reply)],
+                )
+            )
 
     # Reject duplicate approval attempts while a claimed confirmation is in flight or uncertain.
     if pending is None:
@@ -827,6 +867,7 @@ async def run_order_agent_turn(
         tool_schemas=tool_schemas,
         confirmation_store=confirmation_store,
         memory=conv_memory,
+        captured_catalogue=captured_catalogue,
         on_event=on_event,
         llm_timeout_seconds=llm_timeout_seconds,
         mcp_timeout_seconds=mcp_timeout_seconds,

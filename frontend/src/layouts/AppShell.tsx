@@ -257,7 +257,7 @@ export function AppShell({
             >
               <Menu className="h-5 w-5" strokeWidth={1.6} />
             </button>
-            <h1 className="text-[14.5px] font-medium text-ink truncate">
+            <h1 className="text-[13.5px] sm:text-[14.5px] font-medium text-ink truncate">
               {pageTitle}
             </h1>
           </div>

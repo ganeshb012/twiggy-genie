@@ -78,6 +78,43 @@ describe("ChatMessageItem", () => {
     expect(olItems[1].querySelectorAll("ul > li")).toHaveLength(2);
   });
 
+  it("caps initial restaurant cards at 6 and expands via Show more", () => {
+    const restaurants = Array.from({ length: 8 }, (_, idx) => ({
+      id: `R00${idx + 1}`,
+      name: `Kitchen ${idx + 1}`,
+      city: "Pune",
+      cuisine: "South Indian",
+      rating: "4.5",
+      open_hours: "09:00-22:00",
+      is_open: true,
+      is_deliverable: true,
+      price_band: 2,
+      distance_km: 1.5,
+      travel_minutes: 6,
+      estimated_eta_minutes: 24,
+      min_matching_price: "150.00",
+      matching_dish_count: 5,
+    }));
+
+    const msg: ChatTurnMessage = {
+      id: "m-many",
+      role: "assistant",
+      content: "Found 8 restaurants.",
+      createdAt: "2026-12-25T00:00:00Z",
+      restaurants,
+    };
+
+    renderWithProviders(<ChatMessageItem message={msg} onViewMenu={vi.fn()} />);
+
+    expect(screen.getByText("Kitchen 1")).toBeInTheDocument();
+    expect(screen.queryByText("Kitchen 7")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Show more \(2 more\)/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Show more \(2 more\)/i }));
+    expect(screen.getByText("Kitchen 7")).toBeInTheDocument();
+    expect(screen.getByText("Kitchen 8")).toBeInTheDocument();
+  });
+
   it("renders restaurant cards, invokes onViewMenu, and displays dish & confirmation data", () => {
     const onViewMenu = vi.fn();
     const restaurant = {

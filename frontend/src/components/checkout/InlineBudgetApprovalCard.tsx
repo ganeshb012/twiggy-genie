@@ -23,8 +23,10 @@ export function InlineBudgetApprovalCard() {
     if (pendingBudgetApproval) {
       return {
         budgetLimit: pendingBudgetApproval.budgetLimit,
+        originalProfileBudget: pendingBudgetApproval.originalProfileBudget,
         proposedTotal: pendingBudgetApproval.projectedTotal,
         extraAmount: pendingBudgetApproval.extraAmount,
+        dishName: pendingBudgetApproval.dishName,
       };
     }
     const budget = cart?.budget;
@@ -40,8 +42,13 @@ export function InlineBudgetApprovalCard() {
       if (Number.isFinite(cap) && Number.isFinite(total) && total > cap) {
         return {
           budgetLimit: cap,
+          originalProfileBudget:
+            budget.default_profile_budget !== null
+              ? Number(budget.default_profile_budget)
+              : null,
           proposedTotal: total,
           extraAmount: Math.round((total - cap + Number.EPSILON) * 100) / 100,
+          dishName: undefined as string | undefined,
         };
       }
     }
@@ -50,6 +57,7 @@ export function InlineBudgetApprovalCard() {
 
   if (!warning) {
     if (!budgetApprovedNotice) return null;
+    if (!cart || cart.items.length === 0) return null;
     return (
       <div
         role="status"
@@ -61,11 +69,15 @@ export function InlineBudgetApprovalCard() {
     );
   }
 
+  const hasSeparateSavedBudget =
+    warning.originalProfileBudget !== null &&
+    Math.abs(warning.originalProfileBudget - warning.budgetLimit) > 0.009;
+
   return (
     <section
       role="alert"
       aria-label="Budget approval required"
-      className="rounded-xl bg-warning-soft border border-warning-border p-4 space-y-3.5 max-w-[520px]"
+      className="rounded-xl bg-warning-soft border border-warning-border p-4 space-y-3.5 max-w-[540px]"
     >
       <div className="flex items-start gap-2.5">
         <AlertTriangle
@@ -77,15 +89,40 @@ export function InlineBudgetApprovalCard() {
             You&apos;re {formatCurrency(warning.extraAmount)} over your budget.
           </h3>
           <p className="text-[13px] text-ink-secondary leading-5">
-            Approve this order-specific increase to continue, or adjust your cart.
+            {warning.dishName ? (
+              <>
+                Adding <span className="font-medium text-ink">{warning.dishName}</span>{" "}
+                brings your order to{" "}
+                <span className="font-medium text-ink tabular-nums">
+                  {formatCurrency(warning.proposedTotal)}
+                </span>
+                .{" "}
+              </>
+            ) : (
+              "Approve this order-specific increase to continue, or adjust your cart. "
+            )}
             Your saved profile budget will not change.
           </p>
         </div>
       </div>
 
-      <dl className="grid grid-cols-3 gap-2 rounded-lg bg-canvas/80 border border-warning-border/70 p-2.5 text-[12px] tabular-nums">
+      <dl
+        className={`grid gap-2 rounded-lg bg-canvas/80 border border-warning-border/70 p-2.5 text-[12px] tabular-nums ${
+          hasSeparateSavedBudget ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+        }`}
+      >
+        {hasSeparateSavedBudget && warning.originalProfileBudget !== null && (
+          <div>
+            <dt className="text-ink-tertiary">Saved budget</dt>
+            <dd className="font-medium text-ink mt-0.5">
+              {formatCurrency(warning.originalProfileBudget)}
+            </dd>
+          </div>
+        )}
         <div>
-          <dt className="text-ink-tertiary">Budget</dt>
+          <dt className="text-ink-tertiary">
+            {hasSeparateSavedBudget ? "Approved limit" : "Budget"}
+          </dt>
           <dd className="font-medium text-ink mt-0.5">
             {formatCurrency(warning.budgetLimit)}
           </dd>
@@ -97,7 +134,7 @@ export function InlineBudgetApprovalCard() {
           </dd>
         </div>
         <div>
-          <dt className="text-ink-tertiary">Extra</dt>
+          <dt className="text-ink-tertiary">Extra needed</dt>
           <dd className="font-medium text-warning mt-0.5">
             +{formatCurrency(warning.extraAmount)}
           </dd>

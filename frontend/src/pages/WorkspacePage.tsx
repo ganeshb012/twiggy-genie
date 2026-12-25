@@ -24,23 +24,56 @@ import type {
 } from "../types/chat";
 
 function mapPersistedMessages(
-  raw: Array<{ id: string; role: string; content: string; created_at: string }>
+  raw: Array<{
+    id: string;
+    role: string;
+    content: string;
+    metadata?: Record<string, unknown> | null;
+    created_at: string;
+  }>
 ): ChatTurnMessage[] {
   return raw
     .filter((m) => m.role === "user" || m.role === "assistant")
-    .map((m) => ({
-      id: m.id,
-      role: m.role === "user" ? "user" : "assistant",
-      content: m.content,
-      createdAt: m.created_at,
-    }));
+    .map((m) => {
+      const catList = Array.isArray(m.metadata?.catalogue_results)
+        ? (m.metadata!.catalogue_results as CataloguePayload[])
+        : [];
+      let restaurants: MCPRestaurantItem[] | undefined;
+      let menu: MCPMenuOutput | null | undefined;
+      for (const entry of catList) {
+        if (entry?.kind === "restaurants") {
+          const items = (entry.data as MCPRestaurantSearchOutput)?.items;
+          if (Array.isArray(items) && items.length > 0) {
+            restaurants = items;
+          }
+        } else if (entry?.kind === "menu") {
+          const mData = entry.data as MCPMenuOutput;
+          if (mData?.restaurant && Array.isArray(mData?.items)) {
+            menu = mData;
+          }
+        }
+      }
+      return {
+        id: m.id,
+        role: m.role === "user" ? "user" : "assistant",
+        content: m.content,
+        createdAt: m.created_at,
+        restaurants,
+        menu,
+      };
+    });
 }
 
 export function WorkspacePage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
   const navigate = useNavigate();
   const { profile, token, logout } = useAuth();
-  const { applyAuthoritativeCart, refreshCart, setActiveConversationId } = useCart();
+  const {
+    applyAuthoritativeCart,
+    refreshCart,
+    setActiveConversationId,
+    clearBudgetApprovedNotice,
+  } = useCart();
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(true);
@@ -614,6 +647,25 @@ export function WorkspacePage() {
                     key={checkoutSessionKey}
                     conversationId={conversationId}
                     onClose={() => setCheckoutOpen(false)}
+                    onOrderPlaced={(order) => {
+                      clearBudgetApprovedNotice();
+                      setCheckoutOpen(false);
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          id: `placed-${order.order_id}`,
+                          role: "assistant",
+                          content: "Your order has been placed.",
+                          createdAt: order.created_at,
+                          orderPlaced: {
+                            order_id: order.order_id,
+                            status: order.status,
+                            total: order.total,
+                            estimated_eta_minutes: order.estimated_eta_minutes,
+                          },
+                        },
+                      ]);
+                    }}
                   />
                 </div>
               )}

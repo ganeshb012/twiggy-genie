@@ -44,6 +44,7 @@ export function DishCard({ dish }: DishCardProps) {
   const {
     getItemQuantity,
     isDishPending,
+    pendingBudgetApproval,
     addItem,
     updateItemQuantity,
     removeItem,
@@ -54,6 +55,7 @@ export function DishCard({ dish }: DishCardProps) {
 
   const quantity = getItemQuantity(dish.id);
   const pending = isDishPending(dish.id);
+  const isAwaitingApproval = pendingBudgetApproval?.pendingAction.dish_id === dish.id;
   const dishError = error?.dishId === dish.id ? error.message : null;
 
   const diet = getDietBadge(dish.veg_type, dish.jain_friendly);
@@ -61,11 +63,14 @@ export function DishCard({ dish }: DishCardProps) {
   const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
 
   const handleAdd = async () => {
-    const ok = await addItem({
-      dish_id: dish.id,
-      restaurant_id: dish.restaurant_id,
-      quantity: 1,
-    });
+    const ok = await addItem(
+      {
+        dish_id: dish.id,
+        restaurant_id: dish.restaurant_id,
+        quantity: 1,
+      },
+      dish.name
+    );
     if (ok) {
       setJustAdded(true);
       window.setTimeout(() => setJustAdded(false), 1200);
@@ -131,11 +136,23 @@ export function DishCard({ dish }: DishCardProps) {
 
       <div className="pt-2 border-t border-border/70 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-ink-tertiary tabular-nums">
-            {justAdded ? "Added to cart" : dish.id}
+          <span
+            className={`text-[11.5px] ${
+              isAwaitingApproval ? "text-warning font-medium" : "text-ink-tertiary"
+            }`}
+          >
+            {isAwaitingApproval
+              ? "Awaiting approval"
+              : justAdded
+                ? "Added to cart"
+                : ""}
           </span>
 
-          {quantity === 0 ? (
+          {isAwaitingApproval ? (
+            <span className="inline-flex items-center justify-center h-8 px-3 rounded-md border border-warning-border bg-warning-soft text-warning text-[12px] font-medium shrink-0">
+              Awaiting approval
+            </span>
+          ) : quantity === 0 ? (
             <button
               type="button"
               disabled={pending}
@@ -183,7 +200,7 @@ export function DishCard({ dish }: DishCardProps) {
               <button
                 type="button"
                 disabled={pending || quantity >= 20}
-                onClick={() => void updateItemQuantity(dish.id, quantity + 1)}
+                onClick={() => void updateItemQuantity(dish.id, quantity + 1, dish.name)}
                 aria-label={`Increase quantity of ${dish.name}`}
                 className="h-8 w-8 inline-flex items-center justify-center text-forest hover:bg-forest hover:text-white disabled:opacity-50 cursor-pointer"
               >
