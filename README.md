@@ -418,3 +418,16 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - Created `frontend/src/lib/imageAssets.ts` enforcing variant suffix normalization and **strict diet safety** (vegetarian/Jain dishes never display seafood or non-vegetarian imagery; `Veg Thali (Coastal)` renders a neutral fallback icon).
 - Updated `RestaurantCard.tsx` (`aspect-[16/9]` cover photo), `DishCard.tsx` (`aspect-[4/3]` dish photo), `CartPanel.tsx` (compact `h-10 w-10` thumbnails), and `ChatMessageItem.tsx` (representative imagery disclosure). All images use `loading="lazy"`, fixed aspect ratios, accessible `alt` text, and graceful `onError` neutral fallbacks.
 - **Verification:** `npx tsc --noEmit` (0 errors), `npm test` (**8 test files, 35/35 passed** including `imageAssets.test.ts`), `npm run build` (`7.16s`).
+
+## Phase 5C4 Status — Payment Method Selection (Cash on Delivery)
+
+- Upgraded interactive checkout from 3 steps to **4 steps** inside `CheckoutFlowCard.tsx` and `CartPanel.tsx`:
+  1. `Step 1 of 4 · Review your order`
+  2. `Step 2 of 4 · Confirm delivery address`
+  3. `Step 3 of 4 · Select payment method` (`Cash on delivery` enabled & selected by default with *"Pay cash / UPI at the time of delivery."*; `UPI`, `Credit / Debit card`, and `Net banking` disabled with `Coming soon` badges; authoritative cart total displayed)
+  4. `Step 4 of 4 · Final order confirmation` (selected payment method with `Change` link back to Step 3, `Amount to pay on delivery`, explicit `Place order`)
+- Updated `CartPanel.tsx` non-clickable green `Checkout in progress` status panel to show dynamic `Step X of 4` labels, preventing accidental checkout restarts.
+- Added server-side payment validation (`validate_payment_method` in `backend/app/services/order.py`), snapshot hash binding, and API checks in `backend/app/api/checkout.py` rejecting unsupported online methods (`upi`, `card`, `credit_card`, `debit_card`, `net_banking`, `online`) with HTTP `422` (`UNSUPPORTED_PAYMENT_METHOD`).
+- Added additive migration [`backend/alembic/versions/0007_order_payment_method.py`](backend/alembic/versions/0007_order_payment_method.py) (`orders.payment_method VARCHAR(32) NOT NULL DEFAULT 'cod'`, check constraint `ck_orders_payment_method`), **verified on isolated SQLite only — NOT yet applied to live Neon PostgreSQL**. Backwards-compatible fallback preserves live Neon (`0005_conv_confirm`) and existing MCP tools without crashing.
+- Updated `OrderTrackingCard.tsx` and `OrdersPage.tsx` to display `Cash on delivery` and `Payable on delivery` (never marking payment as collected/paid).
+- **Verification:** `npx tsc --noEmit` (0 errors), `npm test` (**8/8 files, 35/35 passed**), `npm run build` (`11.39s`), backend pytest (**150/150 passing**, including `test_payment_method_phase5c4.py` 3/3 passed with isolated SQLite Alembic round-trip).

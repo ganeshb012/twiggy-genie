@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Banknote,
   Bike,
   Check,
   CheckCircle2,
@@ -577,6 +578,23 @@ export function OrderTrackingCard({ orderId, initialOrder = null }: OrderTrackin
                 {totalItemCount} {totalItemCount === 1 ? "item" : "items"}
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60 text-[12px] text-ink-secondary">
+            <span className="inline-flex items-center gap-1.5">
+              <Banknote className="h-3.5 w-3.5 text-forest shrink-0" strokeWidth={1.6} aria-hidden="true" />
+              Payment:{" "}
+              <span className="font-medium text-ink">
+                {(order.payment_method ?? "cod").toLowerCase() === "cod"
+                  ? "Cash on delivery"
+                  : order.payment_method}
+              </span>
+            </span>
+            {!isCancelled && !isDelivered && (
+              <span className="text-ink-tertiary tabular-nums">
+                Payable on delivery: {formatCurrency(order.total)}
+              </span>
+            )}
           </div>
 
           {/* Eligible cancellation controls */}

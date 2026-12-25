@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ConfirmationStage = Literal["initial", "budget_approval", "high_value"]
+PaymentMethodType = Literal["cod"]
 OrderStatusType = Literal[
     "PLACED",
     "ACCEPTED",
@@ -46,6 +47,7 @@ class OrderPreviewResponse(BaseModel):
     total: Decimal
     estimated_eta_minutes: int
     delivery_address: DeliveryAddressSnapshot
+    payment_method: str = "cod"
     expires_at: datetime
     requires_budget_approval: bool
     requires_additional_confirmation: bool
@@ -79,6 +81,7 @@ class OrderResponse(BaseModel):
     tax: Decimal
     total: Decimal
     delivery_address: DeliveryAddressSnapshot
+    payment_method: str = "cod"
     estimated_eta_minutes: int
     created_at: datetime
 
@@ -107,6 +110,7 @@ class OrderDetailResponse(BaseModel):
     tax: Decimal
     total: Decimal
     delivery_address: DeliveryAddressSnapshot
+    payment_method: str = "cod"
     estimated_eta_minutes: int
     status: str
     can_cancel: bool

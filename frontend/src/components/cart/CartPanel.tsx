@@ -52,7 +52,13 @@ function CartItemThumbnail({
   );
 }
 
-export type ActiveCheckoutStep = "review" | "address" | "preview" | "placed" | null;
+export type ActiveCheckoutStep =
+  | "review"
+  | "address"
+  | "payment"
+  | "preview"
+  | "placed"
+  | null;
 
 interface CartPanelProps {
   onCloseMobile?: () => void;
@@ -61,9 +67,10 @@ interface CartPanelProps {
 }
 
 function getCheckoutStepLabel(step: Exclude<ActiveCheckoutStep, null | "placed">): string {
-  if (step === "address") return "Step 2 of 3 · Confirm delivery address";
-  if (step === "preview") return "Step 3 of 3 · Final order confirmation";
-  return "Step 1 of 3 · Review your order";
+  if (step === "address") return "Step 2 of 4 · Confirm delivery address";
+  if (step === "payment") return "Step 3 of 4 · Select payment method";
+  if (step === "preview") return "Step 4 of 4 · Final order confirmation";
+  return "Step 1 of 4 · Review your order";
 }
 
 function getDietShortLabel(vegType: string, jainFriendly: boolean): string {

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  Banknote,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  CreditCard,
+  Landmark,
   MapPin,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
 } from "lucide-react";
 import { formatShortOrderRef } from "../chat/ConfirmationNotice";
 import { Alert } from "../ui/Alert";
@@ -22,10 +26,54 @@ import type {
   CheckoutPreviewResponse,
   ConfirmationStage,
   DeliveryAddressInput,
+  PaymentMethod,
   PlacedOrderSummary,
 } from "../../types/checkout";
 
-export type CheckoutStep = "review" | "address" | "preview" | "placed";
+export type CheckoutStep = "review" | "address" | "payment" | "preview" | "placed";
+
+const PAYMENT_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  Icon: typeof Banknote;
+}> = [
+  {
+    id: "cod",
+    label: "Cash on delivery",
+    description: "Pay cash / UPI at the time of delivery.",
+    enabled: true,
+    Icon: Banknote,
+  },
+  {
+    id: "upi",
+    label: "UPI",
+    description: "Instant payment via UPI apps.",
+    enabled: false,
+    Icon: Smartphone,
+  },
+  {
+    id: "card",
+    label: "Credit / Debit card",
+    description: "Visa, Mastercard, and RuPay cards.",
+    enabled: false,
+    Icon: CreditCard,
+  },
+  {
+    id: "net_banking",
+    label: "Net banking",
+    description: "Pay directly from your bank account.",
+    enabled: false,
+    Icon: Landmark,
+  },
+];
+
+function formatPaymentMethodLabel(method: string | undefined | null): string {
+  const key = (method ?? "cod").trim().toLowerCase();
+  if (key === "cod") return "Cash on delivery";
+  return method || "Cash on delivery";
+}
 
 interface CheckoutFlowCardProps {
   conversationId: string;
@@ -54,6 +102,7 @@ export function CheckoutFlowCard({
   const [addrLine, setAddrLine] = useState(savedAddressText);
   const [addrCity, setAddrCity] = useState(savedCity);
   const [selectedOverride, setSelectedOverride] = useState<DeliveryAddressInput | null>(null);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod>("cod");
 
   const [preview, setPreview] = useState<CheckoutPreviewResponse | null>(null);
   const [stage, setStage] = useState<ConfirmationStage>("initial");
@@ -62,6 +111,7 @@ export function CheckoutFlowCard({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cartChangedNotice, setCartChangedNotice] = useState<string | null>(null);
+  const paymentCartVersionRef = useRef<number | null>(null);
   const previewCartVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -71,22 +121,39 @@ export function CheckoutFlowCard({
   // If cart becomes empty while checkout is open (and not placed), close cleanly.
   useEffect(() => {
     if (step !== "placed" && cart && cart.items.length === 0) {
+      paymentCartVersionRef.current = null;
       previewCartVersionRef.current = null;
       onClose();
     }
   }, [cart, step, onClose]);
 
-  // If the cart changes while viewing Step 3 preview, invalidate the stale preview.
+  // If the cart changes while on Step 3 (payment) or Step 4 (preview), invalidate stale preview.
   useEffect(() => {
+    if (isBusy || !cart) return;
+
     if (
-      step !== "preview" ||
-      isBusy ||
-      !cart ||
-      previewCartVersionRef.current === null
+      step === "payment" &&
+      paymentCartVersionRef.current !== null &&
+      cart.cart_version !== paymentCartVersionRef.current
     ) {
+      paymentCartVersionRef.current = null;
+      previewCartVersionRef.current = null;
+      setPreview(null);
+      setStage("initial");
+      setCartChangedNotice(
+        "Your cart changed during checkout. Please review your updated order before selecting payment."
+      );
+      setStep("review");
+      void api.checkout.cancel(conversationId).catch(() => {});
       return;
     }
-    if (cart.cart_version !== previewCartVersionRef.current) {
+
+    if (
+      step === "preview" &&
+      previewCartVersionRef.current !== null &&
+      cart.cart_version !== previewCartVersionRef.current
+    ) {
+      paymentCartVersionRef.current = null;
       previewCartVersionRef.current = null;
       setPreview(null);
       setStage("initial");
@@ -102,16 +169,25 @@ export function CheckoutFlowCard({
     Boolean(pendingBudgetApproval) ||
     Boolean(cart?.budget.requires_budget_override_approval && !cart.budget.budget_override_approved);
 
-  const handleRequestPreview = async (override: DeliveryAddressInput | null) => {
+  const handleProceedToPayment = (override: DeliveryAddressInput | null) => {
+    setError(null);
+    setCartChangedNotice(null);
+    setSelectedOverride(override);
+    setSelectedPaymentMethod("cod");
+    paymentCartVersionRef.current = cart?.cart_version ?? null;
+    setStep("payment");
+  };
+
+  const handleRequestPreview = async () => {
     setError(null);
     setCartChangedNotice(null);
     setIsBusy(true);
     try {
       const resp = await api.checkout.preview({
         conversation_id: conversationId,
-        delivery_address: override,
+        delivery_address: selectedOverride,
+        payment_method: selectedPaymentMethod,
       });
-      setSelectedOverride(override);
       previewCartVersionRef.current = cart?.cart_version ?? null;
       setPreview(resp);
       setStage(resp.stage);
@@ -134,7 +210,7 @@ export function CheckoutFlowCard({
       setError("Please enter a delivery address (at least 3 characters).");
       return;
     }
-    void handleRequestPreview({ address: trimmed, city: addrCity.trim() });
+    handleProceedToPayment({ address: trimmed, city: addrCity.trim() });
   };
 
   const handleConfirm = async () => {
@@ -145,6 +221,7 @@ export function CheckoutFlowCard({
       const resp = await api.checkout.confirm({
         conversation_id: conversationId,
         stage,
+        payment_method: selectedPaymentMethod,
       });
       if (resp.order_placed && resp.order) {
         setPlacedOrder(resp.order);
@@ -266,6 +343,8 @@ export function CheckoutFlowCard({
         <div className="flex items-center gap-2 min-w-0">
           {step === "address" ? (
             <MapPin className="h-4 w-4 text-forest shrink-0" strokeWidth={1.7} aria-hidden="true" />
+          ) : step === "payment" ? (
+            <Banknote className="h-4 w-4 text-forest shrink-0" strokeWidth={1.7} aria-hidden="true" />
           ) : step === "preview" ? (
             <ShieldCheck className="h-4 w-4 text-forest shrink-0" strokeWidth={1.7} aria-hidden="true" />
           ) : (
@@ -276,11 +355,21 @@ export function CheckoutFlowCard({
               ? "Review your order"
               : step === "address"
                 ? "Confirm delivery address"
-                : "Final order confirmation"}
+                : step === "payment"
+                  ? "Select payment method"
+                  : "Final order confirmation"}
           </h3>
         </div>
         <span className="text-[11.5px] text-ink-tertiary tabular-nums shrink-0">
-          Step {step === "review" ? 1 : step === "address" ? 2 : 3} of 3
+          Step{" "}
+          {step === "review"
+            ? 1
+            : step === "address"
+              ? 2
+              : step === "payment"
+                ? 3
+                : 4}{" "}
+          of 4
         </span>
       </div>
 
@@ -393,7 +482,7 @@ export function CheckoutFlowCard({
                   variant="primary"
                   size="sm"
                   isLoading={isBusy}
-                  onClick={() => void handleRequestPreview(null)}
+                  onClick={() => handleProceedToPayment(null)}
                 >
                   Continue with this address
                 </Button>
@@ -472,7 +561,7 @@ export function CheckoutFlowCard({
                   </Button>
                 )}
                 <Button type="submit" variant="primary" size="sm" isLoading={isBusy}>
-                  Review final preview
+                  Continue to payment method
                 </Button>
               </div>
             </form>
@@ -480,7 +569,100 @@ export function CheckoutFlowCard({
         </div>
       )}
 
-      {/* STEP 3: FINAL ORDER CONFIRMATION */}
+      {/* STEP 3: SELECT PAYMENT METHOD */}
+      {step === "payment" && cart && (
+        <div className="space-y-4">
+          <fieldset className="space-y-2.5">
+            <legend className="sr-only">Choose payment method</legend>
+            {PAYMENT_OPTIONS.map((opt) => {
+              const Icon = opt.Icon;
+              const isSelected = opt.enabled && selectedPaymentMethod === opt.id;
+              return (
+                <label
+                  key={opt.id}
+                  className={`flex items-start gap-3 rounded-lg border p-3.5 transition-colors ${
+                    opt.enabled
+                      ? isSelected
+                        ? "border-forest/45 bg-forest-soft/70 cursor-pointer"
+                        : "border-border bg-surface hover:border-border-strong cursor-pointer"
+                      : "border-border bg-ivory/60 opacity-65 cursor-not-allowed"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment_method"
+                    value={opt.id}
+                    checked={isSelected}
+                    disabled={!opt.enabled}
+                    onChange={() => {
+                      if (opt.enabled && opt.id === "cod") {
+                        setSelectedPaymentMethod("cod");
+                      }
+                    }}
+                    className="mt-1 accent-[#263F34] shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${
+                            opt.enabled ? "text-forest" : "text-ink-tertiary"
+                          }`}
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                        />
+                        {opt.label}
+                      </span>
+                      {!opt.enabled && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded border border-border bg-surface text-[10.5px] font-medium text-ink-tertiary shrink-0">
+                          Coming soon
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-ink-secondary leading-4">
+                      {opt.description}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </fieldset>
+
+          <div className="flex items-center justify-between rounded-lg bg-ivory/70 border border-border px-3.5 py-2.5 text-[13px] tabular-nums">
+            <span className="text-ink-secondary">Order total</span>
+            <span className="text-[14.5px] font-medium text-ink">
+              {formatCurrency(cart.total)}
+            </span>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => {
+                setError(null);
+                setStep("address");
+              }}
+            >
+              Back to address
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              isLoading={isBusy}
+              disabled={cart.items.length === 0 || hasUnresolvedBudget || !cart.guardrail_valid}
+              onClick={() => void handleRequestPreview()}
+            >
+              Continue to final confirmation
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4: FINAL ORDER CONFIRMATION */}
       {step === "preview" && preview && (
         <div className="space-y-3.5">
           <div className="space-y-1">
@@ -523,9 +705,35 @@ export function CheckoutFlowCard({
               <span>{formatCurrency(preview.tax)}</span>
             </div>
             <div className="flex justify-between text-[14.5px] font-medium text-ink pt-1.5 border-t border-border/70">
-              <span>Final total</span>
+              <span>Amount to pay on delivery</span>
               <span>{formatCurrency(preview.total)}</span>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-ivory/70 border border-border px-3.5 py-2.5 text-[12.5px]">
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <Banknote className="h-4 w-4 text-forest shrink-0" strokeWidth={1.6} aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-medium text-ink truncate">
+                  {formatPaymentMethodLabel(preview.payment_method ?? selectedPaymentMethod)}
+                </p>
+                <p className="text-[11.5px] text-ink-tertiary truncate">
+                  Pay cash / UPI at the time of delivery.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                setError(null);
+                paymentCartVersionRef.current = cart?.cart_version ?? null;
+                setStep("payment");
+              }}
+              className="text-[12px] font-medium text-forest hover:text-forest-hover shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              Change
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-secondary">

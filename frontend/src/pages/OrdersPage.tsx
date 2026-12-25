@@ -181,7 +181,10 @@ export function OrdersPage() {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}{" "}
-                        · {formatCurrency(order.total)}
+                        · {formatCurrency(order.total)} ·{" "}
+                        {(order.payment_method ?? "cod").toLowerCase() === "cod"
+                          ? "Cash on delivery"
+                          : order.payment_method}
                       </p>
                     </div>
 

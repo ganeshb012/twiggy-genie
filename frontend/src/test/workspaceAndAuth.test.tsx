@@ -348,11 +348,11 @@ describe("Authentication and conversation switching", () => {
       expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
     });
 
-    // Step 1: Review order replaced by non-clickable status panel
+    // Step 1: Review order replaced by non-clickable status panel (Step 1 of 4)
     fireEvent.click(screen.getByRole("button", { name: "Review order" }));
     await waitFor(() => {
       expect(screen.getByText("Checkout in progress")).toBeInTheDocument();
-      expect(screen.getByText("Step 1 of 3 · Review your order")).toBeInTheDocument();
+      expect(screen.getByText("Step 1 of 4 · Review your order")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Review order" })).not.toBeInTheDocument();
       expect(scrollSpy).toHaveBeenCalledTimes(1);
     });
@@ -364,36 +364,61 @@ describe("Authentication and conversation switching", () => {
       expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
     });
 
-    // Reopen -> advance to Step 2 -> Step 3
+    // Reopen -> advance to Step 2 -> Step 3 (Payment selection) -> Step 4 (Final confirmation)
     fireEvent.click(screen.getByRole("button", { name: "Review order" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue to delivery address" }));
     await waitFor(() => {
-      expect(screen.getByText("Step 2 of 3 · Confirm delivery address")).toBeInTheDocument();
+      expect(screen.getByText("Step 2 of 4 · Confirm delivery address")).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Continue with this address" }));
     await waitFor(() => {
-      expect(screen.getByText("Step 3 of 3 · Final order confirmation")).toBeInTheDocument();
+      expect(screen.getByText("Step 3 of 4 · Select payment method")).toBeInTheDocument();
+      const codRadio = screen.getByRole("radio", { name: /Cash on delivery/i });
+      expect(codRadio).toBeChecked();
+      expect(codRadio).toBeEnabled();
+      expect(screen.getByRole("radio", { name: /^UPI/i })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: /Credit \/ Debit card/i })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: /Net banking/i })).toBeDisabled();
+      expect(screen.getAllByText("Coming soon")).toHaveLength(3);
     });
 
-    // Edit cart exits checkout cleanly and restores Review order
+    fireEvent.click(screen.getByRole("button", { name: "Continue to final confirmation" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 4 of 4 · Final order confirmation")).toBeInTheDocument();
+      expect(screen.getByText("Amount to pay on delivery")).toBeInTheDocument();
+      expect(screen.getByText("Cash on delivery")).toBeInTheDocument();
+    });
+
+    // Change option on Step 4 returns to Step 3 payment selection
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 3 of 4 · Select payment method")).toBeInTheDocument();
+    });
+
+    // Edit cart from Step 4 exits checkout cleanly and restores Review order
+    fireEvent.click(screen.getByRole("button", { name: "Continue to final confirmation" }));
+    await waitFor(() => {
+      expect(screen.getByText("Step 4 of 4 · Final order confirmation")).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByRole("button", { name: "Edit cart" }));
     await waitFor(() => {
       expect(screen.queryByText("Checkout in progress")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Review order" })).toBeEnabled();
     });
 
-    // Reopen -> reach Step 3 -> mutate cart -> stale preview invalidated back to Step 1
+    // Reopen -> reach Step 4 -> mutate cart -> stale preview invalidated back to Step 1
     fireEvent.click(screen.getByRole("button", { name: "Review order" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue to delivery address" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue with this address" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to final confirmation" }));
     await waitFor(() => {
-      expect(screen.getByText("Step 3 of 3 · Final order confirmation")).toBeInTheDocument();
+      expect(screen.getByText("Step 4 of 4 · Final order confirmation")).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity of Masala Dosa" }));
     await waitFor(() => {
-      expect(screen.getByText("Step 1 of 3 · Review your order")).toBeInTheDocument();
+      expect(screen.getByText("Step 1 of 4 · Review your order")).toBeInTheDocument();
       expect(
         screen.getByText(/Your cart changed during checkout/i)
       ).toBeInTheDocument();
@@ -402,6 +427,7 @@ describe("Authentication and conversation switching", () => {
     // Re-preview & place order -> checkout status cleared, empty cart shown
     fireEvent.click(screen.getByRole("button", { name: "Continue to delivery address" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue with this address" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to final confirmation" }));
     fireEvent.click(await screen.findByRole("button", { name: /Place order/i }));
 
     await waitFor(() => {

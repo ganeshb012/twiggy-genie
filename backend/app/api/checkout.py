@@ -31,7 +31,13 @@ from backend.app.services.conversation import (
     ConversationNotFoundError,
     get_owned_conversation,
 )
-from backend.app.services.order import OrderServiceError, place_order, preview_order
+from backend.app.services.order import (
+    DEFAULT_PAYMENT_METHOD,
+    OrderServiceError,
+    place_order,
+    preview_order,
+    validate_payment_method,
+)
 
 router = APIRouter(prefix="/api/checkout", tags=["checkout"])
 
@@ -48,6 +54,7 @@ class CheckoutPreviewRequest(BaseModel):
 
     conversation_id: str = Field(..., min_length=1, max_length=64)
     delivery_address: DeliveryAddressInput | None = None
+    payment_method: str | None = Field(default=DEFAULT_PAYMENT_METHOD, max_length=32)
 
 
 class CheckoutPreviewResponse(BaseModel):
@@ -65,6 +72,7 @@ class CheckoutPreviewResponse(BaseModel):
     total: Decimal
     estimated_eta_minutes: int
     delivery_address: DeliveryAddressSnapshot
+    payment_method: str = DEFAULT_PAYMENT_METHOD
     expires_at: datetime
     requires_budget_approval: bool
     requires_additional_confirmation: bool
@@ -77,6 +85,7 @@ class CheckoutConfirmRequest(BaseModel):
 
     conversation_id: str = Field(..., min_length=1, max_length=64)
     stage: ConfirmationStage = "initial"
+    payment_method: str | None = Field(default=None, max_length=32)
 
 
 class CheckoutConfirmResponse(BaseModel):
@@ -189,6 +198,14 @@ async def post_checkout_preview(
             detail=str(exc),
         ) from exc
 
+    try:
+        validated_payment_method = validate_payment_method(payload.payment_method)
+    except OrderServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.to_payload(),
+        ) from exc
+
     delivery_override = _resolve_override(payload.delivery_address)
 
     # Check active cart against conversation explicit budget before issuing preview
@@ -215,7 +232,10 @@ async def post_checkout_preview(
 
     try:
         preview = preview_order(
-            db, current_user.profile, delivery_override=delivery_override
+            db,
+            current_user.profile,
+            delivery_override=delivery_override,
+            payment_method=validated_payment_method,
         )
     except OrderServiceError as exc:
         raise HTTPException(
@@ -226,6 +246,7 @@ async def post_checkout_preview(
     safe_summary: dict[str, Any] = {
         k: v for k, v in preview.model_dump(mode="json").items() if k != "confirmation_id"
     }
+    safe_summary["_payment_method"] = validated_payment_method
     if delivery_override is not None:
         safe_summary["_delivery_override"] = {
             "city": delivery_override.city,
@@ -264,6 +285,7 @@ async def post_checkout_preview(
         total=preview.total,
         estimated_eta_minutes=preview.estimated_eta_minutes,
         delivery_address=preview.delivery_address,
+        payment_method=preview.payment_method,
         expires_at=preview.expires_at,
         requires_budget_approval=preview.requires_budget_approval,
         requires_additional_confirmation=preview.requires_additional_confirmation,
@@ -318,6 +340,43 @@ async def post_checkout_confirm(
         )
 
     delivery_override = _extract_stored_override(claimed.preview_summary)
+    stored_pm = (
+        str(claimed.preview_summary.get("_payment_method") or DEFAULT_PAYMENT_METHOD)
+        if isinstance(claimed.preview_summary, dict)
+        else DEFAULT_PAYMENT_METHOD
+    )
+    if payload.payment_method is not None:
+        try:
+            requested_pm = validate_payment_method(payload.payment_method)
+        except OrderServiceError as exc:
+            await store.set(
+                PendingConfirmation(
+                    user_id=current_user.id,
+                    conversation_id=payload.conversation_id,
+                    confirmation_id=claimed.confirmation_id,
+                    stage=claimed.stage,
+                    cart_id=claimed.cart_id,
+                    cart_version=claimed.cart_version,
+                    total=claimed.total,
+                    expires_at=claimed.expires_at,
+                    requires_budget_approval=claimed.requires_budget_approval,
+                    requires_additional_confirmation=claimed.requires_additional_confirmation,
+                    preview_summary=claimed.preview_summary,
+                )
+            )
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.to_payload(),
+            ) from exc
+        if requested_pm != stored_pm:
+            await store.mark_consumed(current_user.id, payload.conversation_id)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error_code": "CONFIRMATION_STALE",
+                    "message": "Payment method changed after preview. Please review and confirm again.",
+                },
+            )
 
     try:
         order = place_order(
@@ -325,6 +384,7 @@ async def post_checkout_confirm(
             current_user.profile,
             claimed.confirmation_id,
             delivery_override=delivery_override,
+            payment_method=stored_pm,
         )
     except OrderServiceError as exc:
         if exc.error_code in ("BUDGET_APPROVAL_REQUIRED", "ADDITIONAL_CONFIRMATION_REQUIRED"):

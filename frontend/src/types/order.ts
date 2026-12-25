@@ -57,6 +57,7 @@ export interface OrderDetailResponse {
   tax: DecimalValue;
   total: DecimalValue;
   delivery_address: DeliveryAddressSnapshot;
+  payment_method?: string;
   estimated_eta_minutes: number;
   status: OrderStatusType | string;
   can_cancel: boolean;

@@ -1,6 +1,7 @@
 import type { DecimalValue } from "./api";
 
 export type ConfirmationStage = "initial" | "budget_approval" | "high_value";
+export type PaymentMethod = "cod";
 
 export interface DeliveryAddressInput {
   address: string;
@@ -25,6 +26,7 @@ export interface CheckoutPreviewItem {
 export interface CheckoutPreviewRequest {
   conversation_id: string;
   delivery_address?: DeliveryAddressInput | null;
+  payment_method?: PaymentMethod;
 }
 
 export interface CheckoutPreviewResponse {
@@ -40,6 +42,7 @@ export interface CheckoutPreviewResponse {
   total: DecimalValue;
   estimated_eta_minutes: number;
   delivery_address: DeliveryAddressSnapshot;
+  payment_method?: PaymentMethod | string;
   expires_at: string;
   requires_budget_approval: boolean;
   requires_additional_confirmation: boolean;
@@ -50,6 +53,7 @@ export interface CheckoutPreviewResponse {
 export interface CheckoutConfirmRequest {
   conversation_id: string;
   stage: ConfirmationStage;
+  payment_method?: PaymentMethod;
 }
 
 export interface PlacedOrderSummary {
@@ -61,6 +65,7 @@ export interface PlacedOrderSummary {
   tax: DecimalValue;
   total: DecimalValue;
   delivery_address: DeliveryAddressSnapshot;
+  payment_method?: PaymentMethod | string;
   estimated_eta_minutes: number;
   created_at: string;
 }

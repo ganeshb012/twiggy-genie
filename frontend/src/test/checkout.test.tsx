@@ -267,7 +267,18 @@ describe("Phase 5C2 InlineBudgetApprovalCard & CheckoutFlowCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue with this address" }));
 
     await waitFor(() => {
+      expect(screen.getByText("Select payment method")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /Cash on delivery/i })).toBeChecked();
+      expect(screen.getByRole("radio", { name: /^UPI/i })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: /Credit \/ Debit card/i })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: /Net banking/i })).toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue to final confirmation" }));
+
+    await waitFor(() => {
       expect(screen.getByText("Final order confirmation")).toBeInTheDocument();
+      expect(screen.getByText("Amount to pay on delivery")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Place order/i })).toBeInTheDocument();
     });
 

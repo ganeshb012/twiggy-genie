@@ -25,7 +25,12 @@ from backend.app.schemas.order import (
     OrderRestaurantInfo,
     OrderStatusHistoryEntry,
 )
-from backend.app.services.order import OrderServiceError
+from backend.app.services.order import (
+    DEFAULT_PAYMENT_METHOD,
+    OrderServiceError,
+    _has_orders_payment_method_column,
+)
+from sqlalchemy import text
 
 # Exact competition lifecycle states and strict forward transitions.
 VALID_TRANSITIONS: dict[str, frozenset[str]] = {
@@ -56,7 +61,17 @@ def is_valid_transition(from_status: str, to_status: str) -> bool:
     return to_status in VALID_TRANSITIONS.get(from_status, frozenset())
 
 
-def serialize_order_detail(order: Order) -> OrderDetailResponse:
+def _read_persisted_payment_method(db: Session | None, order_id: str) -> str:
+    if db is None or not _has_orders_payment_method_column(db):
+        return DEFAULT_PAYMENT_METHOD
+    val = db.execute(
+        text("SELECT payment_method FROM orders WHERE id = :oid"),
+        {"oid": order_id},
+    ).scalar_one_or_none()
+    return str(val) if val else DEFAULT_PAYMENT_METHOD
+
+
+def serialize_order_detail(order: Order, db: Session | None = None) -> OrderDetailResponse:
     """Convert an Order ORM entity (with loaded relations) into a typed response."""
     restaurant = order.restaurant
     rest_info = OrderRestaurantInfo(
@@ -93,6 +108,7 @@ def serialize_order_detail(order: Order) -> OrderDetailResponse:
             latitude=order.delivery_lat if order.delivery_lat is not None else Decimal("0.000000"),
             longitude=order.delivery_lng if order.delivery_lng is not None else Decimal("0.000000"),
         ),
+        payment_method=_read_persisted_payment_method(db, order.id),
         estimated_eta_minutes=order.estimated_eta_minutes or 0,
         status=order.status,
         can_cancel=order.status in CANCELLABLE_STATUSES,

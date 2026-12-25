@@ -22,7 +22,7 @@ import json
 import secrets
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import inspect as sa_inspect, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import get_settings
@@ -121,16 +121,63 @@ def _resolve_delivery_address(user_profile: UserProfile) -> DeliveryAddressSnaps
     )
 
 
+SUPPORTED_PAYMENT_METHODS: frozenset[str] = frozenset({"cod"})
+DEFAULT_PAYMENT_METHOD = "cod"
+_PAYMENT_COL_CACHE: dict[int, bool] = {}
+
+
+def validate_payment_method(raw: str | None) -> str:
+    """Validate and normalize a requested payment method.
+
+    Only Cash on delivery (``"cod"``) is currently supported. Omitted values
+    default to ``"cod"`` for backwards compatibility with existing MCP tools.
+    """
+    if raw is None or not str(raw).strip():
+        return DEFAULT_PAYMENT_METHOD
+    normalized = str(raw).strip().lower()
+    if normalized not in SUPPORTED_PAYMENT_METHODS:
+        raise OrderServiceError(
+            status_code=422,
+            error_code="UNSUPPORTED_PAYMENT_METHOD",
+            message=(
+                "Only Cash on delivery is currently supported. "
+                "Online payment methods are coming soon."
+            ),
+            details={"requested_payment_method": normalized, "supported": ["cod"]},
+        )
+    return normalized
+
+
+def _has_orders_payment_method_column(db: Session) -> bool:
+    """Return True iff the connected DB's ``orders`` table has ``payment_method``."""
+    bind = db.get_bind()
+    if bind is None:
+        return False
+    cache_key = id(bind)
+    cached = _PAYMENT_COL_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        cols = {c["name"] for c in sa_inspect(bind).get_columns("orders")}
+        exists = "payment_method" in cols
+    except Exception:
+        exists = False
+    _PAYMENT_COL_CACHE[cache_key] = exists
+    return exists
+
+
 def _compute_snapshot_hash(
     *,
     user_id: str,
     cart_response: CartResponse,
     delivery: DeliveryAddressSnapshot,
+    payment_method: str = DEFAULT_PAYMENT_METHOD,
 ) -> str:
     canonical = {
         "user_id": user_id,
         "cart_id": cart_response.cart_id,
         "cart_version": cart_response.cart_version,
+        "payment_method": payment_method,
         "restaurant_id": cart_response.restaurant.id if cart_response.restaurant else None,
         "items": [
             {
@@ -298,6 +345,7 @@ def preview_order(
     user_profile: UserProfile,
     *,
     delivery_override: DeliveryAddressSnapshot | None = None,
+    payment_method: str | None = None,
 ) -> OrderPreviewResponse:
     """Validate the active cart and issue a snapshot-bound single-use preview token.
 
@@ -308,6 +356,7 @@ def preview_order(
 
     Never creates an order. Safely invalidates earlier pending confirmations for the cart.
     """
+    validated_payment_method = validate_payment_method(payment_method)
     # 1. Lock active cart first
     cart = _query_active_cart(db, user_profile.user_id, for_update=True)
     # 3. Reload profile fresh (after cart lock; preview cancels confirmations next)
@@ -320,6 +369,7 @@ def preview_order(
         user_id=user_profile.user_id,
         cart_response=cart_resp,
         delivery=delivery,
+        payment_method=validated_payment_method,
     )
 
     # 2. Lock & cancel pending confirmations for this cart in ID order
@@ -360,6 +410,7 @@ def preview_order(
         total=cart_resp.total,
         estimated_eta_minutes=cart_resp.estimated_eta_minutes or 0,
         delivery_address=delivery,
+        payment_method=validated_payment_method,
         expires_at=conf.expires_at,
         requires_budget_approval=cart_resp.budget.requires_budget_override_approval,
         requires_additional_confirmation=cart_resp.total > HIGH_VALUE_CONFIRMATION_THRESHOLD,
@@ -373,6 +424,7 @@ def place_order(
     confirmation_id: str,
     *,
     delivery_override: DeliveryAddressSnapshot | None = None,
+    payment_method: str | None = None,
 ) -> OrderResponse:
     """Validate confirmation, enforce multi-stage approvals, and atomically create order.
 
@@ -381,6 +433,7 @@ def place_order(
       2. ``OrderConfirmation``
       3. ``UserProfile``
     """
+    validated_payment_method = validate_payment_method(payment_method)
     raw_token = confirmation_id.strip()
     if not raw_token:
         raise OrderServiceError(
@@ -500,6 +553,7 @@ def place_order(
         user_id=fresh_profile.user_id,
         cart_response=cart_resp,
         delivery=delivery,
+        payment_method=validated_payment_method,
     )
     if live_snapshot_hash != conf.snapshot_hash:
         raise OrderServiceError(
@@ -647,6 +701,12 @@ def place_order(
     db.add(order)
     db.flush()
 
+    if _has_orders_payment_method_column(db):
+        db.execute(
+            text("UPDATE orders SET payment_method = :pm WHERE id = :oid"),
+            {"pm": validated_payment_method, "oid": order.id},
+        )
+
     order_items_resp: list[OrderItemResponse] = []
     for item in cart_resp.items:
         oi = OrderItem(
@@ -698,6 +758,7 @@ def place_order(
         tax=order.tax,
         total=order.total,
         delivery_address=delivery,
+        payment_method=validated_payment_method,
         estimated_eta_minutes=order.estimated_eta_minutes or 0,
         created_at=order.created_at,
     )
