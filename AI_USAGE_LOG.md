@@ -324,3 +324,11 @@ This file records actual AI-assisted engineering work performed during developme
 - **Live Gemini TTS preparation probe:** Verified natural Devanagari transliteration for Marathi, Hindi, Roman Marathi, Hinglish, and mixed Marathi-Hindi-English sentences.
 - **Tests & Build:** Added `backend/tests/test_voice_phase5d1.py` (4 tests) and `frontend/src/test/voice.test.tsx` (3 tests). Frontend: `tsc` 0 errors, `npm test` **9/9 files, 38/38 passed**, `npm run build` `12.21s`.
 - **Limitations:** Real microphone speech capture across Indian accents and audible speaker playback require live user testing in Chrome.
+
+## Phase 5D2 — Time-Based Smart Food Recommendations (2026-12-25)
+
+### AI-Assisted Work
+- Added deterministic `Asia/Kolkata` meal-period helpers in `backend/app/agents/meal_context.py` (with fixed `UTC+05:30` fallback when `tzdata` is absent) and `frontend/src/lib/mealContext.ts`.
+- Upgraded `EmptyChatScreen.tsx` with personalized time-of-day greeting, `"What are you craving today?"`, and 4 Lucide-icon suggestion cards that populate the editable composer without auto-sending.
+- Injected `[SERVER MEAL CONTEXT — TIME IN ASIA/KOLKATA]` into `order_agent.py` and added rule #10 `TIME-AWARE RECOMMENDATIONS` in `prompts.py` (explicit requests always override time-based defaults).
+- **Tests & Build:** Added `backend/tests/test_meal_context_phase5d2.py` (12 tests) and `frontend/src/test/mealContext.test.tsx` (12 tests); updated `chatComponents.test.tsx`. Frontend: `tsc` 0 errors, Vitest **10/10 files, 51/51 passed**, `npm run build` `9.20s`.

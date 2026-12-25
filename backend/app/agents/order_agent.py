@@ -1167,6 +1167,9 @@ async def run_order_agent_turn(
     )
 
     explicit_budget = conv_memory.explicit_budget
+    from backend.app.agents.meal_context import format_meal_context_block, get_meal_context
+
+    meal_block = format_meal_context_block(get_meal_context())
     memory_block = build_memory_context_block(
         conv_memory,
         hints,
@@ -1175,6 +1178,7 @@ async def run_order_agent_turn(
     )
     initial_messages: list[BaseMessage] = [
         SystemMessage(content=GENIE_SYSTEM_PROMPT),
+        SystemMessage(content=meal_block),
         SystemMessage(content=memory_block),
     ]
     if effective_prior:

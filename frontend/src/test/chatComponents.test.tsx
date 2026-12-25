@@ -187,6 +187,7 @@ describe("ChatMessageItem", () => {
 describe("EmptyChatScreen", () => {
   it("shows heading, personalized greeting, clickable suggestions, and no dev-phase announcements", () => {
     const onSend = vi.fn();
+    const onDraftChange = vi.fn();
     render(
       <EmptyChatScreen
         profile={{
@@ -203,17 +204,21 @@ describe("EmptyChatScreen", () => {
           is_eval: false,
         }}
         draft=""
-        onDraftChange={vi.fn()}
+        onDraftChange={onDraftChange}
         onSend={onSend}
         isStreaming={false}
+        now={new Date("2026-12-25T20:00:00+05:30")}
       />
     );
 
-    expect(screen.getByText("What are you craving?")).toBeInTheDocument();
-    expect(screen.getByText(/Good to see you, Aarav/i)).toBeInTheDocument();
+    expect(screen.getByText("What are you craving today?")).toBeInTheDocument();
+    expect(screen.getByText("Dinner time, Aarav?")).toBeInTheDocument();
     expect(screen.queryByText(/Phase 5A|Phase 5B|Phase 5C/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /view my current cart/i }));
-    expect(onSend).toHaveBeenCalledWith("View my current cart");
+    fireEvent.click(screen.getByRole("button", { name: /North Indian/i }));
+    expect(onDraftChange).toHaveBeenCalledWith(
+      "Show me open North Indian restaurants for dinner in Pune under ₹500"
+    );
+    expect(onSend).not.toHaveBeenCalled();
   });
 });

@@ -439,3 +439,15 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - **Pronunciation-Aware TTS Preparation (`POST /api/voice/prepare-speech`):** Fast-paths pure Devanagari (`mr-IN`/`hi-IN`) and transliterates Roman Marathi, Roman Hindi, Hinglish, and mixed-language text into natural Devanagari before browser `speechSynthesis` playback so Indian phrases are not read as English.
 - **UI (`ChatComposer.tsx`, `ChatMessageItem.tsx`):** Added Microphone button beside Send (no language dropdown), Listening state with animated waveform & timer, `Stop`/`Cancel` controls, `Transcribing…` indicator, editable transcript in composer, privacy notice, and `Listen`/`Stop` playback button below completed assistant responses.
 - **Live Verification Note:** Genuine microphone voice capture and listening to actual spoken pronunciation across Marathi, Hindi, English, and mixed sentences require live user participation in Chrome; automated tests and live Gemini API probes verified audio acceptance and transliteration.
+
+## Phase 5D2 Status — Time-Based Smart Food Recommendations
+
+- **Deterministic `Asia/Kolkata` (IST) meal context** ([`backend/app/agents/meal_context.py`](backend/app/agents/meal_context.py), [`frontend/src/lib/mealContext.ts`](frontend/src/lib/mealContext.ts)) with zero DB tables, zero external APIs, and zero GPS/weather requirements:
+  - `06:00–10:59`: **Breakfast** (`Good morning, {FirstName}.`)
+  - `11:00–15:59`: **Lunch** (`Good afternoon, {FirstName}.`)
+  - `16:00–18:59`: **Evening snacks** (`Good evening, {FirstName}.`)
+  - `19:00–22:59`: **Dinner** (`Good evening, {FirstName}.`)
+  - `23:00–05:59`: **Late-night meals** (`Up late, {FirstName}?`)
+- **UI (`EmptyChatScreen.tsx`):** Personalized time-of-day greeting, `"What are you craving today?"`, and **4 contextual suggestion cards with Lucide icons** tailored to meal period, city, and default budget. Clicking any card populates the editable composer without auto-sending.
+- **Agent (`prompts.py`, `order_agent.py`):** Injects `[SERVER MEAL CONTEXT — TIME IN ASIA/KOLKATA]` into the Gemini agent for open-ended queries (*"What should I eat?"*, *"Mujhe kuch accha khana hai."*, *"Mala kahitari mast khaychay."*). Explicit user requests and all MCP guardrails always take priority.
+- **Verification:** Frontend `tsc` (0 errors), Vitest (**10/10 files, 51/51 passed**), Vite build (`9.20s`), and backend `pytest` (all Phase 5D2 IST boundary + context injection tests passing).
