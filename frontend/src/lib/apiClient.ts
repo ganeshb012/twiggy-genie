@@ -9,6 +9,18 @@ import type {
   ProfileUpdateRequest,
   RegisterRequest,
 } from "../types/api";
+import type {
+  CartAddItemRequest,
+  CartBudgetApprovalRequest,
+  CartResponse,
+  CartUpdateItemRequest,
+} from "../types/cart";
+import type {
+  CheckoutConfirmRequest,
+  CheckoutConfirmResponse,
+  CheckoutPreviewRequest,
+  CheckoutPreviewResponse,
+} from "../types/checkout";
 
 const RAW_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
@@ -44,12 +56,19 @@ export function setStoredToken(token: string | null): void {
 export class ApiError extends Error {
   status: number;
   code?: string;
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -67,6 +86,7 @@ interface ValidationErrorItem {
 function extractErrorDetail(body: unknown, fallback: string): {
   message: string;
   code?: string;
+  details?: Record<string, unknown>;
 } {
   if (!body || typeof body !== "object") {
     return { message: fallback };
@@ -87,7 +107,11 @@ function extractErrorDetail(body: unknown, fallback: string): {
           ? nested.error
           : fallback;
     const code = typeof nested.error_code === "string" ? nested.error_code : undefined;
-    return { message, code };
+    const details =
+      nested.details && typeof nested.details === "object" && !Array.isArray(nested.details)
+        ? (nested.details as Record<string, unknown>)
+        : undefined;
+    return { message, code, details };
   }
 
   if (Array.isArray(record.detail)) {
@@ -191,8 +215,8 @@ export async function apiRequest<T>(
         : response.status === 404
           ? "The requested resource could not be found."
           : `Request failed with status ${response.status}.`;
-    const { message, code } = extractErrorDetail(parsedBody, fallback);
-    throw new ApiError(message, response.status, code);
+    const { message, code, details } = extractErrorDetail(parsedBody, fallback);
+    throw new ApiError(message, response.status, code, details);
   }
 
   return parsedBody as T;
@@ -239,6 +263,56 @@ export const api = {
       apiRequest<ConversationDetailResponse>(
         `/api/conversations/${encodeURIComponent(conversationId)}?page=${encodeURIComponent(page)}&page_size=${encodeURIComponent(pageSize)}`
       ),
+  },
+
+  cart: {
+    get: (conversationId?: string | null) =>
+      apiRequest<CartResponse>(
+        conversationId
+          ? `/api/cart?conversation_id=${encodeURIComponent(conversationId)}`
+          : "/api/cart"
+      ),
+    addItem: (payload: CartAddItemRequest) =>
+      apiRequest<CartResponse>("/api/cart/items", {
+        method: "POST",
+        body: payload,
+      }),
+    updateItem: (dishId: string, payload: CartUpdateItemRequest) =>
+      apiRequest<CartResponse>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+        method: "PATCH",
+        body: payload,
+      }),
+    removeItem: (dishId: string) =>
+      apiRequest<CartResponse>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+        method: "DELETE",
+      }),
+    clear: () =>
+      apiRequest<CartResponse>("/api/cart", {
+        method: "DELETE",
+      }),
+    approveBudget: (payload: CartBudgetApprovalRequest) =>
+      apiRequest<CartResponse>("/api/cart/budget-approval", {
+        method: "POST",
+        body: payload,
+      }),
+  },
+
+  checkout: {
+    preview: (payload: CheckoutPreviewRequest) =>
+      apiRequest<CheckoutPreviewResponse>("/api/checkout/preview", {
+        method: "POST",
+        body: payload,
+      }),
+    confirm: (payload: CheckoutConfirmRequest) =>
+      apiRequest<CheckoutConfirmResponse>("/api/checkout/confirm", {
+        method: "POST",
+        body: payload,
+      }),
+    cancel: (conversationId: string) =>
+      apiRequest<{ cancelled: boolean }>("/api/checkout/cancel", {
+        method: "POST",
+        body: { conversation_id: conversationId },
+      }),
   },
 };
 

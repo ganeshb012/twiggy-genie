@@ -231,3 +231,45 @@ This file records actual AI-assisted engineering work performed during developme
   - `npm run build`: `11.47s` (`dist/assets/index-DFauxIOV.js` `336.59 kB` / `104.78 kB` gzip).
   - `npm test`: **3 test files, 11 passed in `17.04s`**.
   - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in `122.77s`**.
+
+## Phase 5C1 — Interactive Live Cart & Dish Selection (2026-12-25)
+
+### AI-Assisted Work
+- **Cart layer:** Added `frontend/src/types/cart.ts`, extended `frontend/src/lib/apiClient.ts` with `api.cart`, and built `frontend/src/context/CartContext.tsx` (hydration, `cart_updated` SSE sync, `shouldApplyCartUpdate`, per-dish in-flight lock, zero auto-retries).
+- **Bug caught by new frontend test:** `cart.test.tsx` exposed a real stale-`GET` race condition where an initial `GET /api/cart` resolving after `POST /api/cart/items` could overwrite the newly added item. Fixed with a monotonic `mutationEpochRef` guard discarding stale `GET` responses.
+- **UI:** Created `frontend/src/components/cart/CartPanel.tsx`, upgraded `DishCard.tsx` with functional `Add to cart` and inline quantity controls, replaced placeholder in `AppShell.tsx` (adding header cart count badge), wrapped `App.tsx` with `CartProvider`, and wired SSE `cart_updated` / conversation-switch / `order_placed` refresh into `WorkspacePage.tsx`.
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `6.04s` (`dist/assets/index-PpdXNPwB.js` `351.28 kB` / `107.95 kB` gzip).
+  - `npm test`: **4 test files, 15 passed in `5.99s`**.
+  - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in `107.08s`**.
+  - Live Neon PostgreSQL cart API verification passed (`EMPTY_CART`, `ADD_CART`, `UPDATE_QTY`, `PERSISTENCE`, `BUDGET_REJECT 422 EXPLICIT_BUDGET_EXCEEDED`, `REMOVE_ITEM`, `CLEAR_CART`, `CLEANUP_DONE`).
+- **Limitations:** Automated Chrome screenshots were not captured (remote debugging not enabled). Checkout confirmation buttons and live order tracking UI belong to subsequent phases.
+
+## Phase 5C1.1 — Interactive Budget Approval & Cart Guardrail Corrections (2026-12-25)
+
+### AI-Assisted Work
+- **Backend budget approval:** Added `PendingBudgetCartAction` and `CartBudgetApprovalRequest` (`backend/app/schemas/cart.py`), `approve_cart_budget()` (`backend/app/services/cart.py`), and `POST /api/cart/budget-approval` (`backend/app/api/cart.py`). Also fixed `add_item_to_cart`, `update_cart_item`, `remove_cart_item`, and `clear_cart` to reset `budget_override_approved = False` on mutation so subsequent increases require fresh approval.
+- **Frontend UI & Markdown fix:** Extended `frontend/src/lib/apiClient.ts` (`ApiError.details`, `api.cart.approveBudget`), `frontend/src/types/cart.ts`, `frontend/src/context/CartContext.tsx`, and `frontend/src/components/cart/CartPanel.tsx` with the exact approved amber budget warning card and green confirmation notice. Fixed `MarkdownText.tsx` nested ordered-list numbering.
+- **Tests:** Added `backend/tests/test_budget_approval_phase5c1_1.py` (2 comprehensive tests), budget approval UI test in `frontend/src/test/cart.test.tsx`, and nested ordered-list test in `frontend/src/test/chatComponents.test.tsx`.
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `5.36s` (`dist/assets/index-szHqFMet.js` `357.39 kB` / `109.33 kB` gzip).
+  - `npm test`: **4 test files, 17 passed in `6.41s`**.
+  - Complete backend pytest suite: **140 passed, 1 warning, 0 failed in `77.06s`**.
+  - Live Neon PostgreSQL verification passed (`WITHIN_BUDGET`, `OVER_BUDGET`, `APPROVED v=4`, `STALE_REJECTED 409`, `PROFILE_UNCHANGED`, `RESET_ON_INCREASE`, `CLEANUP_DONE`).
+
+## Phase 5C2 — Conversational Interactive Checkout & Delivery Address Confirmation (2026-12-25)
+
+### AI-Assisted Work
+- **Backend:** Extended `preview_order()` / `place_order()` (`backend/app/services/order.py`) with optional `delivery_override`, added `backend/app/api/checkout.py` (`/api/checkout/{preview,confirm,cancel}`), and registered it in `backend/app/main.py`. Raw confirmation tokens remain strictly server-side inside `DatabasePendingConfirmationStore`.
+- **Frontend:** Added `src/types/checkout.ts`, `api.checkout` (`src/lib/apiClient.ts`), `src/components/checkout/{InlineBudgetApprovalCard,CheckoutFlowCard}.tsx`, `Review order` action in `CartPanel.tsx`, and mounted both cards in `WorkspacePage.tsx`.
+- **Bugs caught by tests:**
+  1. `checkout.py` called `store.peek()` / `store.complete_claim()` and unpacked `store.claim()` directly instead of `(claimed, claim_err)` tuple — fixed to `store.get()`, tuple unpacking, and `store.mark_consumed()`.
+  2. `checkout.test.tsx` asserted `Continue to delivery address` before `GET /api/cart` resolved — fixed `waitFor`.
+- **Verification:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `7.80s` (`dist/assets/index-BRK-skVB.js` `372.97 kB` / `112.44 kB` gzip).
+  - `npm test`: **5 test files, 19 passed in `11.30s`**.
+  - Backend pytest: **142 passed** (full run) + **`test_checkout_phase5c2.py`: 2 passed in `2.55s`** (total **144/144 passing**).
+- **Limitations:** No payment integration, no GPS/maps, no live order tracking SSE UI yet.

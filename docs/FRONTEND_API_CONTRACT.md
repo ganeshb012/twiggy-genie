@@ -91,8 +91,12 @@ Derived directly from the verified backend implementation (Phases 1–4E, live N
 | `PATCH` | `/api/cart/items/{dish_id}` | `{quantity}` (absolute, `1..20`) |
 | `DELETE` | `/api/cart/items/{dish_id}` | Remove dish (allowed even if now incompatible) |
 | `DELETE` | `/api/cart` | Clear cart |
+| `POST` | `/api/cart/budget-approval` | `{cart_id, cart_version, approved_total, pending_action?}` — order-only budget increase bound to exact cart ID, version, and DB-computed total (never alters profile budget, never bypasses diet/allergen guardrails, never places an order) |
 | `POST` | `/api/orders/preview` | Validate cart & return preview + `confirmation_id` |
 | `POST` | `/api/orders/place` | `{confirmation_id}` — atomic placement or next stage token |
+| `POST` | `/api/checkout/preview` | `{conversation_id, delivery_address?: {address, city}}` — snapshot-bound preview storing confirmation token strictly server-side (supports order-specific address override without altering profile) |
+| `POST` | `/api/checkout/confirm` | `{conversation_id, stage}` — explicit human confirmation using server-side encrypted token (`initial` → `budget_approval`/`high_value` → `PLACED`) |
+| `POST` | `/api/checkout/cancel` | `{conversation_id}` — cancel pending server-side preview confirmation |
 | `GET` | `/api/orders` | Paginated, status-filtered order history |
 | `GET` | `/api/orders/{order_id}` | Full order detail, status history, `can_cancel` |
 | `POST` | `/api/orders/{order_id}/cancel` | `{reason?}` (`PLACED` / `ACCEPTED` only; safe idempotent on `CANCELLED`) |

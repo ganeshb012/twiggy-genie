@@ -170,6 +170,7 @@ def _validate_cart_for_checkout(
     db: Session,
     user_profile: UserProfile,
     cart: Cart | None,
+    delivery_override: DeliveryAddressSnapshot | None = None,
 ) -> tuple[CartResponse, DeliveryAddressSnapshot]:
     """Run all mandatory pre-preview / pre-placement validations."""
     if cart is None or cart.status != "active" or not cart.items:
@@ -179,8 +180,22 @@ def _validate_cart_for_checkout(
             message="Your cart is empty. Add items before previewing or placing an order.",
         )
 
-    delivery = _resolve_delivery_address(user_profile)
+    delivery = delivery_override if delivery_override is not None else _resolve_delivery_address(user_profile)
     cart_resp = build_cart_response(db, user_profile, cart)
+
+    if cart_resp.restaurant is not None and delivery.city.strip().lower() != cart_resp.restaurant.city.strip().lower():
+        raise OrderServiceError(
+            status_code=422,
+            error_code="OUTSIDE_DELIVERY_CITY",
+            message=(
+                f"{cart_resp.restaurant.name} delivers in {cart_resp.restaurant.city}, "
+                f"not {delivery.city}."
+            ),
+            details={
+                "restaurant_city": cart_resp.restaurant.city,
+                "delivery_city": delivery.city,
+            },
+        )
 
     if not cart_resp.guardrail_valid:
         first = cart_resp.validation_issues[0]
@@ -278,7 +293,12 @@ def _issue_confirmation(
     return raw_token, conf
 
 
-def preview_order(db: Session, user_profile: UserProfile) -> OrderPreviewResponse:
+def preview_order(
+    db: Session,
+    user_profile: UserProfile,
+    *,
+    delivery_override: DeliveryAddressSnapshot | None = None,
+) -> OrderPreviewResponse:
     """Validate the active cart and issue a snapshot-bound single-use preview token.
 
     Consistent lock order (deadlock avoidance across preview, place, cart & profile):
@@ -291,7 +311,9 @@ def preview_order(db: Session, user_profile: UserProfile) -> OrderPreviewRespons
     # 1. Lock active cart first
     cart = _query_active_cart(db, user_profile.user_id, for_update=True)
     # 3. Reload profile fresh (after cart lock; preview cancels confirmations next)
-    cart_resp, delivery = _validate_cart_for_checkout(db, user_profile, cart)
+    cart_resp, delivery = _validate_cart_for_checkout(
+        db, user_profile, cart, delivery_override=delivery_override
+    )
     assert cart is not None and cart_resp.restaurant is not None
 
     snapshot_hash = _compute_snapshot_hash(
@@ -349,6 +371,8 @@ def place_order(
     db: Session,
     user_profile: UserProfile,
     confirmation_id: str,
+    *,
+    delivery_override: DeliveryAddressSnapshot | None = None,
 ) -> OrderResponse:
     """Validate confirmation, enforce multi-stage approvals, and atomically create order.
 
@@ -467,7 +491,9 @@ def place_order(
         )
 
     # Full live revalidation (guardrails, restaurant open, prices, hard budget, address)
-    cart_resp, delivery = _validate_cart_for_checkout(db, fresh_profile, cart)
+    cart_resp, delivery = _validate_cart_for_checkout(
+        db, fresh_profile, cart, delivery_override=delivery_override
+    )
     assert cart_resp.restaurant is not None
 
     live_snapshot_hash = _compute_snapshot_hash(

@@ -8,6 +8,7 @@ from starlette.routing import Route
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.cart import router as cart_router
+from backend.app.api.checkout import router as checkout_router
 from backend.app.api.chat import router as chat_router
 from backend.app.api.conversations import router as conversations_router
 from backend.app.api.eval import router as eval_router
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
     app.include_router(eval_router)
     app.include_router(restaurants_router)
     app.include_router(cart_router)
+    app.include_router(checkout_router)
     app.include_router(orders_router)
     app.include_router(order_stream_router)
     app.include_router(conversations_router)

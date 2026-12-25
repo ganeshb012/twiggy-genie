@@ -1,8 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AuthProvider } from "../context/AuthContext";
+import { CartProvider } from "../context/CartContext";
 import { ChatMessageItem } from "../components/chat/ChatMessageItem";
 import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
 import type { ChatTurnMessage } from "../types/chat";
+
+function renderWithProviders(ui: React.ReactElement) {
+  return render(
+    <AuthProvider>
+      <CartProvider>{ui}</CartProvider>
+    </AuthProvider>
+  );
+}
 
 describe("ChatMessageItem", () => {
   it("renders assistant Markdown (headings, lists, emphasis, code) safely without executing HTML", () => {
@@ -25,7 +35,9 @@ describe("ChatMessageItem", () => {
       createdAt: "2026-12-25T00:00:00Z",
     };
 
-    const { container } = render(<ChatMessageItem message={msg} onViewMenu={vi.fn()} />);
+    const { container } = renderWithProviders(
+      <ChatMessageItem message={msg} onViewMenu={vi.fn()} />
+    );
 
     expect(screen.getByRole("heading", { name: "Top Picks" })).toBeInTheDocument();
     expect(screen.getByText("Masala Dosa").tagName).toBe("STRONG");
@@ -35,6 +47,35 @@ describe("ChatMessageItem", () => {
     expect(container.querySelectorAll("ol li")).toHaveLength(2);
     expect(screen.getByText(/<script>window\.__xss=1<\/script>/)).toBeInTheDocument();
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+  });
+
+  it("keeps sequential numbering for ordered lists with nested bullet points", () => {
+    const msg: ChatTurnMessage = {
+      id: "m-ol",
+      role: "assistant",
+      content: [
+        "1. **Saffron Courtyard**",
+        "   - Rating: 4.6",
+        "   - ETA: 25 min",
+        "2. **Green Leaf Kitchen**",
+        "   - Rating: 4.5",
+        "   - ETA: 20 min",
+      ].join("\n"),
+      createdAt: "2026-12-25T00:00:00Z",
+    };
+
+    const { container } = renderWithProviders(
+      <ChatMessageItem message={msg} onViewMenu={vi.fn()} />
+    );
+
+    const olLists = container.querySelectorAll("ol");
+    expect(olLists).toHaveLength(1);
+    const olItems = olLists[0].querySelectorAll(":scope > li");
+    expect(olItems).toHaveLength(2);
+    expect(olItems[0].getAttribute("value")).toBe("1");
+    expect(olItems[1].getAttribute("value")).toBe("2");
+    expect(olItems[0].querySelectorAll("ul > li")).toHaveLength(2);
+    expect(olItems[1].querySelectorAll("ul > li")).toHaveLength(2);
   });
 
   it("renders restaurant cards, invokes onViewMenu, and displays dish & confirmation data", () => {
@@ -93,7 +134,7 @@ describe("ChatMessageItem", () => {
       },
     };
 
-    render(<ChatMessageItem message={msg} onViewMenu={onViewMenu} />);
+    renderWithProviders(<ChatMessageItem message={msg} onViewMenu={onViewMenu} />);
 
     expect(screen.getByText("Searched restaurants")).toBeInTheDocument();
     expect(screen.getByText("Green Leaf Kitchen")).toBeInTheDocument();

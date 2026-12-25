@@ -339,3 +339,44 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
   - `npm run build`: `11.47s` (`dist/assets/index-DFauxIOV.js` `336.59 kB` / `104.78 kB` gzip, `dist/assets/index-BURFL01i.css` `29.98 kB` / `6.18 kB` gzip).
   - `npm test` (Vitest + RTL): **3 test files passed, 11/11 tests passed**.
   - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in 122.77s**.
+
+## Phase 5C1 Status — Interactive Live Cart & Dish Selection
+
+- **Interactive Dish Cards (`frontend/src/components/chat/DishCard.tsx`):** Functional **Add to cart** buttons using verified `restaurant_id` and `dish_id`, automatically transitioning to synced `−` / `qty` / `+` quantity controls with loading, confirmation, and inline guardrail error states.
+- **Live Order Summary Panel (`frontend/src/components/cart/CartPanel.tsx`):** Replaced the right-sidebar placeholder inside both desktop rail (`xl:block`) and mobile/tablet drawer (`xl:hidden`) with full cart management: restaurant info, item quantities, unit/line prices, remove item, inline clear-cart confirmation, subtotal/delivery/tax/total, ETA, dietary & allergen summary, guardrail/budget warnings, high-value notice, and empty state.
+- **Real-Time Sync & Race Protection (`frontend/src/context/CartContext.tsx`):** Hydrates on auth, syncs on conversation switching, `cart_updated` SSE events, and `order_placed`. Uses monotonic `cart_version` checks (`shouldApplyCartUpdate`) and `mutationEpochRef` to prevent stale `GET /api/cart` or older SSE events from overwriting newer state, plus per-dish `inFlight` locking to prevent duplicate submissions. Zero automatic retries on uncertain mutations.
+- **Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `6.04s` (`dist/assets/index-PpdXNPwB.js` `351.28 kB` / `107.95 kB` gzip, `dist/assets/index-DT6b7MJH.css` `32.38 kB` / `6.50 kB` gzip).
+  - `npm test` (Vitest + RTL): **4 test files passed, 15/15 tests passed in `5.99s`**.
+  - Complete backend pytest suite: **138 passed, 1 warning, 0 failed in `107.08s`**.
+  - Live Neon PostgreSQL verification passed (empty cart, add `R047/D1163`, update qty `v=2 -> v=3`, persistence, `422 EXPLICIT_BUDGET_EXCEEDED`, remove, clear, cleanup).
+- **Scope Boundary:** Checkout confirmation buttons, live order tracking SSE UI, voice ordering, and group ordering remain deferred to subsequent phases.
+
+## Phase 5C1.1 Status — Interactive Budget Approval & Final Cart Guardrail Corrections
+
+- **Backend Endpoint (`POST /api/cart/budget-approval`):** Order-specific approval strictly bound to the authenticated user, active `cart_id`, exact `cart_version`, and DB-computed `approved_total`. Never modifies `user_profile.default_budget`, never bypasses dietary/allergen guardrails, increments `cart.version` (invalidating stale confirmations), and never places an order automatically.
+- **Automatic Reset on Cart Mutations:** Any subsequent cart modification resets `budget_override_approved = False` so further increases always require fresh approval.
+- **Budget Warning UI (`CartPanel.tsx`, `CartContext.tsx`):** Displays the approved amber warning (`"You're ₹X over your budget."`, **`Approve ₹X extra`**, **`Adjust cart`**) for both default-profile budget and staged explicit hard-budget exceedances, followed by a green **`Budget increase approved`** notice after server approval.
+- **Markdown Nested Ordered-List Fix:** Updated `MarkdownText.tsx` so ordered lists containing nested bullet points maintain sequential numbering (`1.`, `2.`, ...) inside a single `<ol>`.
+- **Final Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `5.36s` (`dist/assets/index-szHqFMet.js` `357.39 kB` / `109.33 kB` gzip).
+  - `npm test` (Vitest + RTL): **4 test files passed, 17/17 tests passed in `6.41s`**.
+  - Complete backend pytest suite: **140 passed, 1 warning, 0 failed in `77.06s`**.
+  - Live Neon PostgreSQL verification passed (`WITHIN_BUDGET`, `OVER_BUDGET`, `APPROVED v=4`, `STALE_REJECTED 409`, `PROFILE_UNCHANGED`, `RESET_ON_INCREASE`, `CLEANUP_DONE`).
+
+## Phase 5C2 Status — Conversational Interactive Checkout & Delivery Address Confirmation
+
+- **Server-Side Checkout Controller (`backend/app/api/checkout.py`):** Added `POST /api/checkout/preview`, `POST /api/checkout/confirm`, and `POST /api/checkout/cancel` reusing existing `services/order.py`, `services/cart.py`, and `DatabasePendingConfirmationStore`. Raw confirmation tokens remain strictly server-side.
+- **Order-Specific Delivery Address Override:** Extended `preview_order()` / `place_order()` with optional `delivery_override` (validated against supported cities and restaurant delivery city; never overwrites `user_profile.address`).
+- **Interactive Conversational Cards:**
+  - `InlineBudgetApprovalCard.tsx`: shares exact single `CartContext` approval state with `CartPanel`.
+  - `CheckoutFlowCard.tsx`: 3-step compact card (`Review your order` → `Confirm delivery address` with saved/edit/new modes → `Final order confirmation` with stage-aware explicit `Place order`, `Edit cart`, and `Cancel`).
+  - Functional **`Review order`** action added to `CartPanel.tsx` (disabled while budget approval or guardrails remain unresolved).
+- **Verification Results:**
+  - `npx tsc --noEmit`: 0 errors.
+  - `npm run build`: `7.80s` (`dist/assets/index-BRK-skVB.js` `372.97 kB` / `112.44 kB` gzip).
+  - `npm test` (Vitest + RTL): **5 test files passed, 19/19 tests passed in `11.30s`**.
+  - Backend pytest: **142 passed** (full run) + **`test_checkout_phase5c2.py`: 2 passed in `2.55s`** (total **144/144 passing**).
+- **Scope Boundary:** No payment integration, no live GPS/geolocation/maps, no live order tracking UI yet.

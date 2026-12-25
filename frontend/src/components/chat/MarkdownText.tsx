@@ -8,12 +8,12 @@ interface MarkdownTextProps {
 /**
  * Safe, lightweight Markdown renderer that emits pure React elements only.
  * Never uses dangerouslySetInnerHTML and never executes raw HTML.
- * Supports: headings (#-####), ordered/unordered lists, paragraphs,
- * **bold** (medium weight for calm typography), *italic*, and `inline code`.
+ * Supports: headings (#-####), unordered lists, ordered lists (including
+ * nested bullet lists without resetting numbering), paragraphs, **bold**
+ * (medium weight for calm typography), *italic*, and `inline code`.
  */
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  // Matches: **bold**, *italic*, or `code`
   const pattern = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -60,10 +60,16 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+interface OrderedListItem {
+  text: string;
+  num: number;
+  subBullets: string[];
+}
+
 type Block =
   | { type: "heading"; level: number; text: string }
   | { type: "ul"; items: string[] }
-  | { type: "ol"; items: string[] }
+  | { type: "ol"; start: number; items: OrderedListItem[] }
   | { type: "paragraph"; lines: string[] };
 
 function parseBlocks(raw: string): Block[] {
@@ -91,6 +97,56 @@ function parseBlocks(raw: string): Block[] {
       continue;
     }
 
+    const orderedMatch = /^(\d+)\.\s+(.+)$/.exec(trimmed);
+    if (orderedMatch) {
+      const start = Number.parseInt(orderedMatch[1], 10) || 1;
+      const items: OrderedListItem[] = [];
+
+      while (i < lines.length) {
+        const curRaw = lines[i];
+        const curTrim = curRaw.trim();
+
+        if (!curTrim) {
+          // Peek ahead: keep the same ordered list alive if the next non-empty line
+          // continues numbering or is a nested bullet under the current item.
+          let j = i + 1;
+          while (j < lines.length && !lines[j].trim()) j++;
+          if (j < lines.length) {
+            const nextRaw = lines[j];
+            const nextTrim = nextRaw.trim();
+            if (/^\d+\.\s+/.test(nextTrim) || (/^\s+[-*]\s+/.test(nextRaw) && items.length > 0)) {
+              i = j;
+              continue;
+            }
+          }
+          break;
+        }
+
+        const nextOrdered = /^(\d+)\.\s+(.+)$/.exec(curTrim);
+        if (nextOrdered) {
+          items.push({
+            num: Number.parseInt(nextOrdered[1], 10) || items.length + 1,
+            text: nextOrdered[2],
+            subBullets: [],
+          });
+          i++;
+          continue;
+        }
+
+        // Indented or immediately following bullet lines attach to the active ordered item
+        if (/^[-*]\s+/.test(curTrim) && items.length > 0) {
+          items[items.length - 1].subBullets.push(curTrim.replace(/^[-*]\s+/, ""));
+          i++;
+          continue;
+        }
+
+        break;
+      }
+
+      blocks.push({ type: "ol", start, items });
+      continue;
+    }
+
     if (/^[-*]\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
@@ -98,16 +154,6 @@ function parseBlocks(raw: string): Block[] {
         i++;
       }
       blocks.push({ type: "ul", items });
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push({ type: "ol", items });
       continue;
     }
 
@@ -158,11 +204,7 @@ export function MarkdownText({ content, isStreaming = false }: MarkdownTextProps
                 ? "text-[16px] font-medium text-ink tracking-[-0.01em] pt-0.5"
                 : "text-[14.5px] font-medium text-ink";
           const HeadingTag =
-            block.level === 1
-              ? "h2"
-              : block.level === 2
-                ? "h3"
-                : "h4";
+            block.level === 1 ? "h2" : block.level === 2 ? "h3" : "h4";
           return (
             <HeadingTag key={key} className={sizeClass}>
               {renderInline(block.text, key)}
@@ -186,13 +228,32 @@ export function MarkdownText({ content, isStreaming = false }: MarkdownTextProps
 
         if (block.type === "ol") {
           return (
-            <ol key={key} className="list-decimal pl-5 space-y-1.5 marker:text-ink-tertiary marker:tabular-nums">
-              {block.items.map((item, itemIdx) => (
-                <li key={`${key}-${itemIdx}`} className="pl-0.5">
-                  {renderInline(item, `${key}-${itemIdx}`)}
-                  {isLast && itemIdx === block.items.length - 1 && cursor}
-                </li>
-              ))}
+            <ol
+              key={key}
+              start={block.start}
+              className="list-decimal pl-5 space-y-2 marker:text-ink-tertiary marker:tabular-nums"
+            >
+              {block.items.map((item, itemIdx) => {
+                const isLastItem = isLast && itemIdx === block.items.length - 1;
+                return (
+                  <li key={`${key}-${itemIdx}`} value={item.num} className="pl-0.5 space-y-1">
+                    <div>
+                      {renderInline(item.text, `${key}-${itemIdx}`)}
+                      {isLastItem && item.subBullets.length === 0 && cursor}
+                    </div>
+                    {item.subBullets.length > 0 && (
+                      <ul className="list-disc pl-5 space-y-1 marker:text-ink-tertiary">
+                        {item.subBullets.map((sub, subIdx) => (
+                          <li key={`${key}-${itemIdx}-sub-${subIdx}`} className="pl-0.5">
+                            {renderInline(sub, `${key}-${itemIdx}-sub-${subIdx}`)}
+                            {isLastItem && subIdx === item.subBullets.length - 1 && cursor}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           );
         }

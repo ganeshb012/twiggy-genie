@@ -157,6 +157,19 @@ Remote MCP server Phase 3A is mounted at exact `/mcp` using the official MCP Pyt
 - **Testing:** Vitest + React Testing Library configured (`vitest.config.ts`, `src/test/setup.ts`) covering SSE chunk/UTF-8/whitespace parsing, HTTP error handling, safe Markdown rendering, cards/actions, auth redirect, and conversation switching.
 - **Final Corrections:** `MarkdownText.tsx` renders headings, lists, emphasis, and inline code as pure React elements (no raw HTML). `_extract_text(..., preserve_whitespace=True)` in `conversational.py` + `order_agent.py` preserves leading/trailing spaces across streamed Gemini list-of-dict `AIMessageChunk` deltas.
 
+### Phase 5C1 Interactive Live Cart (`frontend/src/`)
+- **State & Sync (`src/context/CartContext.tsx`, `src/types/cart.ts`, `src/lib/apiClient.ts`):** Wraps all authenticated routes with `CartProvider`, communicating strictly with `GET/POST/PATCH/DELETE /api/cart*` (never duplicating pricing or guardrail logic client-side). Enforces monotonic `cart_version` checks (`shouldApplyCartUpdate`), a `mutationEpochRef` guard against stale `GET` races, and per-dish in-flight locks.
+- **UI Components:** `src/components/cart/CartPanel.tsx` replaces the placeholder in `AppShell.tsx` (desktop rail + mobile drawer with header item badge). `DishCard.tsx` switches seamlessly between `Add to cart` and synced `− / qty / +` controls.
+- **Scope Boundary:** Checkout confirmation buttons and live order tracking SSE UI are intentionally deferred to Phase 5C2/5C3.
+
+### Phase 5C1.1 Interactive Budget Approval & Nested List Fix
+- **Backend (`backend/app/schemas/cart.py`, `services/cart.py`, `api/cart.py`):** Added `POST /api/cart/budget-approval` supporting both default-profile budget overrides and staged explicit hard-budget `pending_action` approvals, strictly bound to `user_id`, `cart_id`, `cart_version`, and authoritative DB-computed `approved_total`. Resets `budget_override_approved = False` on every cart mutation.
+- **Frontend (`CartContext.tsx`, `CartPanel.tsx`, `MarkdownText.tsx`):** Stages `422 EXPLICIT_BUDGET_EXCEEDED` responses into interactive amber warning cards (`Approve ₹X extra` / `Adjust cart`) with green approval confirmation notice. Fixed `MarkdownText.tsx` to preserve sequential `<ol>` numbering when ordered items contain nested bullet lists.
+
+### Phase 5C2 Conversational Interactive Checkout
+- **Backend (`backend/app/api/checkout.py`, `services/order.py`):** Adds `POST /api/checkout/{preview,confirm,cancel}` keeping raw `confirmation_id` tokens strictly inside encrypted `DatabasePendingConfirmationStore`. Supports optional order-specific `delivery_override` validated against supported cities and restaurant deliverability without altering `user_profile.address`.
+- **Frontend (`src/components/checkout/{InlineBudgetApprovalCard,CheckoutFlowCard}.tsx`, `types/checkout.ts`):** Inline budget approval card shares single `CartContext` state with `CartPanel`. `CheckoutFlowCard` guides users through Cart Review → Delivery Address Confirmation (saved/edit/new) → Authoritative Final Preview → Explicit Stage-Aware Placement.
+
 ## 3. Database Design (12 Tables)
 
 1. **`users`** — account identity (`id` UUID str, unique `email`, `password_hash`, `is_active`, `is_eval`)

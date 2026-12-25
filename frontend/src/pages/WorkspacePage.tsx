@@ -4,13 +4,17 @@ import { AppShell } from "../layouts/AppShell";
 import { ChatComposer } from "../components/chat/ChatComposer";
 import { ChatMessageItem } from "../components/chat/ChatMessageItem";
 import { EmptyChatScreen } from "../components/chat/EmptyChatScreen";
+import { CheckoutFlowCard } from "../components/checkout/CheckoutFlowCard";
+import { InlineBudgetApprovalCard } from "../components/checkout/InlineBudgetApprovalCard";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
 import { api, ApiError } from "../lib/apiClient";
 import { generateClientRequestId, streamChatTurn } from "../lib/sseClient";
 import type { ConversationSummary } from "../types/api";
+import type { CartResponse } from "../types/cart";
 import type {
   CataloguePayload,
   ChatTurnMessage,
@@ -36,6 +40,7 @@ export function WorkspacePage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
   const navigate = useNavigate();
   const { profile, token, logout } = useAuth();
+  const { applyAuthoritativeCart, refreshCart, setActiveConversationId } = useCart();
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(true);
@@ -50,8 +55,11 @@ export function WorkspacePage() {
   const [draft, setDraft] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutSessionKey, setCheckoutSessionKey] = useState(0);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const checkoutSectionRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const abortControllerRef = useRef<AbortController | null>(null);
   const skipNextFetchIdRef = useRef<string | null>(null);
@@ -82,8 +90,10 @@ export function WorkspacePage() {
     };
   }, []);
 
-  // Load messages when conversationId changes
+  // Load messages and synchronize cart when conversationId changes
   useEffect(() => {
+    setActiveConversationId(conversationId ?? null);
+
     if (!conversationId) {
       setActiveTitle(null);
       setMessages([]);
@@ -100,6 +110,8 @@ export function WorkspacePage() {
 
     abortControllerRef.current?.abort();
     setIsStreaming(false);
+    setCheckoutOpen(false);
+    void refreshCart(conversationId);
 
     let cancelled = false;
     setIsLoadingDetail(true);
@@ -130,7 +142,7 @@ export function WorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, [conversationId]);
+  }, [conversationId, refreshCart, setActiveConversationId]);
 
   // Smart auto-scroll that respects users reading older messages
   const handleScroll = useCallback(() => {
@@ -147,11 +159,25 @@ export function WorkspacePage() {
     el.scrollTop = el.scrollHeight;
   }, [messages, isStreaming]);
 
+  useEffect(() => {
+    if (!checkoutOpen) return;
+    const target = checkoutSectionRef.current;
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [checkoutOpen, checkoutSessionKey]);
+
   const handleCreateConversation = async () => {
     setStreamError(null);
     setIsCreating(true);
     try {
       const created = await api.conversations.create({});
+      setActiveConversationId(created.id);
       setConversations((prev) => [created, ...prev]);
       setActiveTitle(created.title);
       setMessages([]);
@@ -192,6 +218,7 @@ export function WorkspacePage() {
             title: text.slice(0, 64),
           });
           targetConversationId = created.id;
+          setActiveConversationId(created.id);
           setConversations((prev) => [created, ...prev]);
           setActiveTitle(created.title);
           skipNextFetchIdRef.current = created.id;
@@ -376,6 +403,16 @@ export function WorkspacePage() {
               return;
             }
 
+            if (event === "cart_updated") {
+              const incomingCart = payload.cart as CartResponse | undefined;
+              if (incomingCart && Array.isArray(incomingCart.items)) {
+                applyAuthoritativeCart(incomingCart);
+              } else {
+                void refreshCart();
+              }
+              return;
+            }
+
             if (event === "order_placed") {
               const order =
                 payload.order && typeof payload.order === "object"
@@ -400,6 +437,7 @@ export function WorkspacePage() {
                       : null,
                 },
               }));
+              void refreshCart();
               return;
             }
 
@@ -453,7 +491,7 @@ export function WorkspacePage() {
         updateAssistant((m) => ({ ...m, isStreaming: false }));
       }
     },
-    [conversationId, isStreaming, logout, navigate, token]
+    [applyAuthoritativeCart, conversationId, isStreaming, logout, navigate, refreshCart, token]
   );
 
   const handleViewMenu = useCallback(
@@ -463,12 +501,39 @@ export function WorkspacePage() {
     [sendMessage]
   );
 
+  const handleReviewOrder = useCallback(async () => {
+    setStreamError(null);
+    shouldAutoScrollRef.current = true;
+    if (!conversationId) {
+      setIsCreating(true);
+      try {
+        const created = await api.conversations.create({ title: "Order checkout" });
+        setActiveConversationId(created.id);
+        setConversations((prev) => [created, ...prev]);
+        setActiveTitle(created.title);
+        skipNextFetchIdRef.current = created.id;
+        navigate(`/conversations/${created.id}`);
+        setCheckoutSessionKey((k) => k + 1);
+        setCheckoutOpen(true);
+      } catch (err: unknown) {
+        setStreamError(
+          err instanceof ApiError ? err.message : "Could not start checkout."
+        );
+      } finally {
+        setIsCreating(false);
+      }
+      return;
+    }
+    setCheckoutSessionKey((k) => k + 1);
+    setCheckoutOpen(true);
+  }, [conversationId, navigate, setActiveConversationId]);
+
   const pageTitle = conversationId
     ? activeTitle?.trim() || "Conversation"
     : "Twiggy Genie";
 
   const showEmptyScreen =
-    !isLoadingDetail && !detailError && messages.length === 0;
+    !isLoadingDetail && !detailError && messages.length === 0 && !checkoutOpen;
 
   return (
     <AppShell
@@ -479,6 +544,7 @@ export function WorkspacePage() {
       onRetryConversations={() => void loadConversations()}
       onCreateConversation={() => void handleCreateConversation()}
       isCreatingConversation={isCreating}
+      onReviewOrder={() => void handleReviewOrder()}
       pageTitle={pageTitle}
     >
       <div className="h-full flex flex-col min-h-0 min-w-0">
@@ -526,7 +592,7 @@ export function WorkspacePage() {
             />
           )}
 
-          {!isLoadingDetail && !detailError && messages.length > 0 && (
+          {!isLoadingDetail && !detailError && (messages.length > 0 || checkoutOpen) && (
             <div
               className="w-full max-w-[740px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-7"
               aria-label="Conversation messages"
@@ -539,6 +605,18 @@ export function WorkspacePage() {
                   onViewMenu={handleViewMenu}
                 />
               ))}
+
+              <InlineBudgetApprovalCard />
+
+              {checkoutOpen && conversationId && (
+                <div ref={checkoutSectionRef} className="scroll-mt-4">
+                  <CheckoutFlowCard
+                    key={checkoutSessionKey}
+                    conversationId={conversationId}
+                    onClose={() => setCheckoutOpen(false)}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

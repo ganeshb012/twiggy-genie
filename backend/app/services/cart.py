@@ -23,6 +23,7 @@ from backend.app.schemas.cart import (
     HIGH_VALUE_CONFIRMATION_THRESHOLD,
     MAX_CART_ITEM_QUANTITY,
     CartAddItemRequest,
+    CartBudgetApprovalRequest,
     CartBudgetStatus,
     CartItemResponse,
     CartResponse,
@@ -572,6 +573,9 @@ def add_item_to_cart(
             )
         )
 
+    # Reset any prior order-specific budget override approval so subsequent
+    # additions/increases always require fresh explicit approval.
+    cart.budget_override_approved = False
     cart.version += 1
     try:
         db.commit()
@@ -686,6 +690,9 @@ def update_cart_item(
         mutated = True
 
     if mutated:
+        # Reset any prior order-specific budget override approval so subsequent
+        # additions/increases always require fresh explicit approval.
+        cart.budget_override_approved = False
         cart.version += 1
         db.commit()
 
@@ -724,6 +731,9 @@ def remove_cart_item(
     remaining = [ci for ci in cart.items if ci.dish_id != target_id]
     if not remaining:
         cart.restaurant_id = None
+    # Reset any prior order-specific budget override approval so subsequent
+    # additions/increases always require fresh explicit approval.
+    cart.budget_override_approved = False
     cart.version += 1
     db.commit()
 
@@ -742,6 +752,219 @@ def clear_cart(db: Session, user_profile: UserProfile) -> CartResponse:
             db.delete(item)
         cart.restaurant_id = None
         cart.budget_override_approved = False
+        cart.version += 1
+        db.commit()
+
+    refreshed = _query_active_cart(db, user_profile.user_id)
+    return build_cart_response(db, user_profile, refreshed)
+
+
+def approve_cart_budget(
+    db: Session,
+    user_profile: UserProfile,
+    payload: CartBudgetApprovalRequest,
+) -> CartResponse:
+    """Explicitly approve an order-specific budget increase bound to cart ID, version, and total.
+
+    Security invariants:
+    - Never alters ``user_profile.default_budget``.
+    - Strictly bound to the authenticated user's active ``cart_id`` and exact ``cart_version``.
+    - Re-runs ALL dietary, allergen, city, availability, and single-restaurant guardrails
+      before committing any staged mutation or approval.
+    - Verifies ``approved_total`` matches the exact DB-computed authoritative total.
+    - Increments ``cart.version`` so any older order confirmations become stale automatically.
+    - Never places an order.
+    """
+    cart = _query_active_cart(db, user_profile.user_id, for_update=True)
+    if cart is None or cart.id != payload.cart_id:
+        raise CartServiceError(
+            status_code=409,
+            error_code="STALE_CART_VERSION",
+            message="Your cart has changed. Please refresh and review the updated total.",
+        )
+
+    if cart.version != payload.cart_version:
+        raise CartServiceError(
+            status_code=409,
+            error_code="STALE_CART_VERSION",
+            message="Your cart has been updated since this warning was shown. Please review the latest total.",
+            details={"expected_version": payload.cart_version, "current_version": cart.version},
+        )
+
+    approved_total = _money(payload.approved_total)
+
+    if payload.pending_action is not None:
+        act = payload.pending_action
+        effective_diet = resolve_effective_diet(user_profile.diet, cart.explicit_diet)
+        merged_extra_allergens = resolve_effective_allergens([], cart.extra_allergens or [])
+
+        if act.action == "add_item":
+            dish = db.get(Dish, act.dish_id.strip())
+            restaurant = (
+                db.get(Restaurant, dish.restaurant_id)
+                if dish is not None
+                else None
+            )
+            if act.restaurant_id and dish is not None and dish.restaurant_id != act.restaurant_id.strip():
+                raise CartServiceError(
+                    status_code=422,
+                    error_code="DISH_NOT_FOUND",
+                    message=f"Dish '{act.dish_id}' does not belong to restaurant '{act.restaurant_id}'.",
+                )
+
+            check = validate_dish_for_user(
+                dish,
+                restaurant,
+                user_profile,
+                requested_diet=effective_diet,
+                requested_allergens=merged_extra_allergens,
+            )
+            if not check.allowed:
+                raise CartServiceError(
+                    status_code=422,
+                    error_code=check.error_code or "DIET_VIOLATION",
+                    message=check.message,
+                    details=check.details,
+                )
+            assert dish is not None and restaurant is not None
+
+            if cart.restaurant_id and cart.items and cart.restaurant_id != restaurant.id:
+                raise CartServiceError(
+                    status_code=409,
+                    error_code="CART_RESTAURANT_CONFLICT",
+                    message="Your cart already contains items from another restaurant.",
+                )
+
+            existing_item = next((ci for ci in cart.items if ci.dish_id == dish.id), None)
+            new_qty = (existing_item.quantity if existing_item else 0) + act.quantity
+            if new_qty > MAX_CART_ITEM_QUANTITY:
+                raise CartServiceError(
+                    status_code=422,
+                    error_code="MAX_QUANTITY_EXCEEDED",
+                    message=f"Maximum quantity per dish is {MAX_CART_ITEM_QUANTITY}.",
+                )
+
+            projected_pairs: list[tuple[Decimal, int]] = []
+            for ci in cart.items:
+                if ci.dish_id == dish.id:
+                    continue
+                other_dish = ci.dish or db.get(Dish, ci.dish_id)
+                projected_pairs.append((_money(other_dish.price if other_dish else ci.unit_price), ci.quantity))
+            projected_pairs.append((_money(dish.price), new_qty))
+            _, _, _, projected_total = _compute_totals(projected_pairs)
+
+            if approved_total != projected_total:
+                raise CartServiceError(
+                    status_code=409,
+                    error_code="BUDGET_AMOUNT_MISMATCH",
+                    message="The proposed total has changed. Please review the latest amount before approving.",
+                    details={"approved_total": str(approved_total), "projected_total": str(projected_total)},
+                )
+
+            cart.restaurant_id = restaurant.id
+            if cart.explicit_max_budget is not None and projected_total > _money(cart.explicit_max_budget):
+                cart.explicit_max_budget = projected_total
+            cart.budget_override_approved = True
+
+            authoritative_price = _money(dish.price)
+            if existing_item is not None:
+                existing_item.quantity = new_qty
+                existing_item.unit_price = authoritative_price
+            else:
+                db.add(
+                    CartItem(
+                        cart_id=cart.id,
+                        dish_id=dish.id,
+                        quantity=new_qty,
+                        unit_price=authoritative_price,
+                    )
+                )
+            cart.version += 1
+            db.commit()
+
+        elif act.action == "update_item":
+            target_id = act.dish_id.strip()
+            item = next((ci for ci in cart.items if ci.dish_id == target_id), None)
+            if item is None:
+                raise CartServiceError(
+                    status_code=404,
+                    error_code="DISH_NOT_FOUND",
+                    message=f"Dish '{target_id}' is not in your cart.",
+                )
+            dish = item.dish or db.get(Dish, item.dish_id)
+            restaurant = cart.restaurant or (
+                db.get(Restaurant, cart.restaurant_id) if cart.restaurant_id else None
+            )
+
+            check = validate_dish_for_user(
+                dish,
+                restaurant,
+                user_profile,
+                requested_diet=effective_diet,
+                requested_allergens=merged_extra_allergens,
+            )
+            if not check.allowed:
+                raise CartServiceError(
+                    status_code=422,
+                    error_code=check.error_code or "DIET_VIOLATION",
+                    message=check.message,
+                    details=check.details,
+                )
+
+            projected_pairs = []
+            for ci in cart.items:
+                d_obj = ci.dish or db.get(Dish, ci.dish_id)
+                price = _money(d_obj.price if d_obj else ci.unit_price)
+                qty = act.quantity if ci.dish_id == target_id else ci.quantity
+                projected_pairs.append((price, qty))
+            _, _, _, projected_total = _compute_totals(projected_pairs)
+
+            if approved_total != projected_total:
+                raise CartServiceError(
+                    status_code=409,
+                    error_code="BUDGET_AMOUNT_MISMATCH",
+                    message="The proposed total has changed. Please review the latest amount before approving.",
+                    details={"approved_total": str(approved_total), "projected_total": str(projected_total)},
+                )
+
+            item.quantity = act.quantity
+            if dish is not None:
+                item.unit_price = _money(dish.price)
+            if cart.explicit_max_budget is not None and projected_total > _money(cart.explicit_max_budget):
+                cart.explicit_max_budget = projected_total
+            cart.budget_override_approved = True
+            cart.version += 1
+            db.commit()
+    else:
+        current = build_cart_response(db, user_profile, cart)
+        if not current.items:
+            raise CartServiceError(
+                status_code=422,
+                error_code="EMPTY_CART",
+                message="Cannot approve a budget increase for an empty cart.",
+            )
+        if not current.guardrail_valid:
+            first_issue = current.validation_issues[0] if current.validation_issues else None
+            raise CartServiceError(
+                status_code=422,
+                error_code=first_issue.error_code if first_issue else "DIET_VIOLATION",
+                message=(
+                    first_issue.message
+                    if first_issue
+                    else "Budget approval cannot bypass dietary or allergen restrictions."
+                ),
+            )
+        current_total = _money(current.total)
+        if approved_total != current_total:
+            raise CartServiceError(
+                status_code=409,
+                error_code="BUDGET_AMOUNT_MISMATCH",
+                message="Your cart total has changed. Please review the latest total before approving.",
+                details={"approved_total": str(approved_total), "current_total": str(current_total)},
+            )
+        if cart.explicit_max_budget is not None and current_total > _money(cart.explicit_max_budget):
+            cart.explicit_max_budget = current_total
+        cart.budget_override_approved = True
         cart.version += 1
         db.commit()
 

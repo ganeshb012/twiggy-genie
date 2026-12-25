@@ -12,7 +12,9 @@ import {
 import { BrandMark } from "../components/ui/BrandMark";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
+import { CartPanel } from "../components/cart/CartPanel";
 import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
 import type { ConversationSummary } from "../types/api";
 
 interface AppShellProps {
@@ -24,6 +26,7 @@ interface AppShellProps {
   onCreateConversation: () => void;
   isCreatingConversation: boolean;
   pageTitle?: string;
+  onReviewOrder?: () => void;
   children: ReactNode;
 }
 
@@ -50,9 +53,11 @@ export function AppShell({
   onCreateConversation,
   isCreatingConversation,
   pageTitle = "Workspace",
+  onReviewOrder,
   children,
 }: AppShellProps) {
   const { profile, logout } = useAuth();
+  const { itemCount } = useCart();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -218,42 +223,6 @@ export function AppShell({
     </div>
   );
 
-  const cartPanelContent = (
-    <div className="flex flex-col h-full bg-canvas border-l border-border">
-      <div className="h-14 px-4 flex items-center justify-between border-b border-border shrink-0">
-        <div className="flex items-center gap-2">
-          <ShoppingBag className="h-4 w-4 text-ink-secondary" strokeWidth={1.6} aria-hidden="true" />
-          <h2 className="text-[13.5px] font-medium text-ink">Order summary</h2>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCartOpen(false)}
-          className="xl:hidden p-1.5 rounded-md text-ink-secondary hover:bg-ivory hover:text-ink cursor-pointer"
-          aria-label="Close order summary"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center">
-        <div className="h-10 w-10 rounded-md bg-ivory border border-border flex items-center justify-center text-ink-tertiary mb-3">
-          <ShoppingBag className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
-        </div>
-        <p className="text-[13.5px] font-medium text-ink mb-1">
-          Your cart will appear here
-        </p>
-        <p className="text-[12.5px] text-ink-tertiary leading-5 max-w-[220px]">
-          This panel is reserved for live cart updates, item editing, and explicit
-          order confirmation.
-        </p>
-      </div>
-
-      <div className="border-t border-border px-4 py-3.5 text-[12px] text-ink-tertiary leading-5 shrink-0">
-        Live cart sync and order tracking will be enabled in the next phase.
-      </div>
-    </div>
-  );
-
   return (
     <div className="h-screen w-full overflow-hidden flex bg-canvas">
       {/* Desktop Left Sidebar */}
@@ -301,10 +270,15 @@ export function AppShell({
               type="button"
               onClick={() => setCartOpen(true)}
               className="xl:hidden inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-surface text-[12.5px] font-medium text-ink-secondary hover:bg-ivory hover:text-ink cursor-pointer"
-              aria-label="Open order summary"
+              aria-label={`Open order summary${itemCount > 0 ? `, ${itemCount} items` : ""}`}
             >
               <ShoppingBag className="h-3.5 w-3.5" strokeWidth={1.6} />
               <span className="hidden sm:inline">Cart</span>
+              {itemCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded bg-forest-soft text-forest text-[11px] font-medium tabular-nums">
+                  {itemCount}
+                </span>
+              )}
             </button>
           </div>
         </header>
@@ -314,8 +288,8 @@ export function AppShell({
       </div>
 
       {/* Desktop Right Cart Panel */}
-      <aside className="hidden xl:block w-[300px] shrink-0 h-full">
-        {cartPanelContent}
+      <aside className="hidden xl:block w-[312px] shrink-0 h-full">
+        <CartPanel onReviewOrder={onReviewOrder} />
       </aside>
 
       {/* Tablet / Mobile Right Cart Drawer */}
@@ -326,8 +300,11 @@ export function AppShell({
             aria-hidden="true"
             onClick={() => setCartOpen(false)}
           />
-          <aside className="relative z-50 w-[300px] max-w-[88vw] h-full shadow-drawer">
-            {cartPanelContent}
+          <aside className="relative z-50 w-[312px] max-w-[90vw] h-full shadow-drawer">
+            <CartPanel
+              onCloseMobile={() => setCartOpen(false)}
+              onReviewOrder={onReviewOrder}
+            />
           </aside>
         </div>
       )}

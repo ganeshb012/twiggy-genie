@@ -1,7 +1,7 @@
 """Pydantic schemas for cart management, pricing, and budget validation."""
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,6 +26,7 @@ class CartAddItemRequest(BaseModel):
     exclude_allergens: list[str] = Field(default_factory=list)
     max_budget: Decimal | None = Field(default=None, ge=Decimal("0"))
     replace_cart: bool = False
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class CartUpdateItemRequest(BaseModel):
@@ -37,6 +38,34 @@ class CartUpdateItemRequest(BaseModel):
     requested_diet: DietType | None = None
     exclude_allergens: list[str] | None = None
     max_budget: Decimal | None = Field(default=None, ge=Decimal("0"))
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class PendingBudgetCartAction(BaseModel):
+    """Staged over-budget mutation submitted only with explicit user approval."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["add_item", "update_item"]
+    dish_id: str = Field(..., min_length=1, max_length=32)
+    restaurant_id: str | None = Field(default=None, min_length=1, max_length=32)
+    quantity: int = Field(..., ge=1, le=MAX_CART_ITEM_QUANTITY)
+
+
+class CartBudgetApprovalRequest(BaseModel):
+    """Request body for POST /api/cart/budget-approval.
+
+    Bound strictly to the authenticated user, active cart ID, current cart
+    version, and exact authoritative approved total. Never alters profile budget.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    cart_id: str = Field(..., min_length=1, max_length=64)
+    cart_version: int = Field(..., ge=0)
+    approved_total: Decimal = Field(..., ge=Decimal("0"))
+    pending_action: PendingBudgetCartAction | None = None
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class CartRestaurantInfo(BaseModel):

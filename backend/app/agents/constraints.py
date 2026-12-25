@@ -33,12 +33,17 @@ MUTATING_CART_TOOLS: frozenset[str] = frozenset(
 
 # Multilingual explicit budget patterns (English, Hindi, Hinglish, Marathi).
 _BUDGET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # English: under 300 / below rs 500 / max 400 / budget 350 / <= 400 / within 300 / less than 300
+    # English: under 300 / below rs 500 / max 400 / budget is ₹500 / budget: 350 / limit is 500 / <= 400 / within 300 / less than 300
     re.compile(
-        r"\b(?:under|below|max(?:imum)?|budget|within|upto|up\s+to|less\s+than|at\s+most|not\s+more\s+than)\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)",
+        r"\b(?:under|below|max(?:imum)?|budget|limit|cap|within|upto|up\s+to|less\s+than|at\s+most|not\s+more\s+than|not\s+exceed)\s*(?:(?:is|of|at|to)\s+|[:=]\s*)?(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)",
         re.IGNORECASE,
     ),
     re.compile(r"<=\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)", re.IGNORECASE),
+    # Hindi / Hinglish / Marathi noun-before-amount with optional connector: "बजट ₹500 है", "budget 500 hai"
+    re.compile(
+        r"(?:बजट|मर्यादा)\s*(?:[:=]|है|आहे)?\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)",
+        re.IGNORECASE,
+    ),
     # Hinglish / Hindi: 300 ke andar / 300 ke neeche / 300 tak / 300 रुपये के अंदर / 300 से कम
     re.compile(
         r"(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees|rupaye|रुपये)?\s*(?:ke\s+andar|ke\s+neeche|ke\s+niche|tak|se\s+kam|के\s*अंदर|के\s*नीचे|तक|से\s*कम)",
