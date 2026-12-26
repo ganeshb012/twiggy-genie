@@ -74,7 +74,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Mcp-Session-Id"],
+        allow_headers=["Authorization", "Content-Type", "Mcp-Session-Id", "Last-Event-ID"],
     )
 
     app.include_router(health_router)
