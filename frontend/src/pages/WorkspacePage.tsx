@@ -78,6 +78,7 @@ export function WorkspacePage() {
   const navigate = useNavigate();
   const { profile, token, logout } = useAuth();
   const {
+    itemCount,
     applyAuthoritativeCart,
     refreshCart,
     setActiveConversationId,
@@ -101,6 +102,7 @@ export function WorkspacePage() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep | null>(null);
   const [checkoutSessionKey, setCheckoutSessionKey] = useState(0);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const checkoutSectionRef = useRef<HTMLDivElement | null>(null);
@@ -648,6 +650,8 @@ export function WorkspacePage() {
       isCreatingConversation={isCreating}
       onReviewOrder={() => void handleReviewOrder()}
       activeCheckoutStep={checkoutOpen ? checkoutStep : null}
+      isCartOpen={cartDrawerOpen}
+      onCartOpenChange={setCartDrawerOpen}
       pageTitle={pageTitle}
     >
       <div className="h-full flex flex-col min-h-0 min-w-0">
@@ -759,6 +763,8 @@ export function WorkspacePage() {
                 onStop={handleStopStreaming}
                 isStreaming={isStreaming}
                 conversationId={conversationId ?? null}
+                onOpenCart={() => setCartDrawerOpen(true)}
+                cartItemCount={itemCount}
               />
             </div>
           </div>

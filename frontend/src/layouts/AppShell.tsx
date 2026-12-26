@@ -29,6 +29,8 @@ interface AppShellProps {
   pageTitle?: string;
   onReviewOrder?: () => void;
   activeCheckoutStep?: ActiveCheckoutStep;
+  isCartOpen?: boolean;
+  onCartOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }
 
@@ -57,13 +59,23 @@ export function AppShell({
   pageTitle = "Workspace",
   onReviewOrder,
   activeCheckoutStep = null,
+  isCartOpen,
+  onCartOpenChange,
   children,
 }: AppShellProps) {
   const { profile, logout } = useAuth();
   const { itemCount } = useCart();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [internalCartOpen, setInternalCartOpen] = useState(false);
+  const cartOpen = isCartOpen !== undefined ? isCartOpen : internalCartOpen;
+  const setCartOpen = (open: boolean) => {
+    if (onCartOpenChange) {
+      onCartOpenChange(open);
+    } else {
+      setInternalCartOpen(open);
+    }
+  };
 
   const handleSignOut = () => {
     navigate("/login", { replace: true, state: null });
@@ -242,7 +254,7 @@ export function AppShell({
   );
 
   return (
-    <div className="h-screen w-full overflow-hidden flex bg-canvas">
+    <div className="h-dvh w-full overflow-hidden flex bg-canvas">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:block w-[272px] shrink-0 h-full">
         {sidebarContent}
@@ -264,8 +276,8 @@ export function AppShell({
 
       {/* Center Column */}
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-x-clip">
-        {/* Top bar */}
-        <header className="h-14 px-3.5 sm:px-6 border-b border-border bg-canvas flex items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
+        {/* Top bar — permanently visible on mobile/tablet while only chat scrolls */}
+        <header className="sticky top-0 z-30 lg:static h-14 px-3.5 sm:px-6 border-b border-border bg-canvas flex items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"

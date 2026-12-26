@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Loader2, Mic, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Mic, ShoppingBag, Square, X } from "lucide-react";
 import { api, ApiError } from "../../lib/apiClient";
 
 interface ChatComposerProps {
@@ -12,6 +12,8 @@ interface ChatComposerProps {
   placeholder?: string;
   prominent?: boolean;
   conversationId?: string | null;
+  onOpenCart?: () => void;
+  cartItemCount?: number;
 }
 
 const MAX_RECORDING_SECONDS = 90;
@@ -51,6 +53,8 @@ export function ChatComposer({
   placeholder = "Ask in English, Hindi, Hinglish, or Marathi…",
   prominent = false,
   conversationId = null,
+  onOpenCart,
+  cartItemCount = 0,
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -414,6 +418,26 @@ export function ChatComposer({
           </div>
         ) : (
           <div className="flex items-end gap-1.5 sm:gap-2 p-2 sm:p-2.5">
+            {onOpenCart && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                aria-label={`Open cart${cartItemCount > 0 ? `, ${cartItemCount} items` : ""}`}
+                title="Open cart"
+                className="xl:hidden relative h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-ivory text-ink-secondary hover:text-forest hover:border-forest/35 hover:bg-forest-soft cursor-pointer"
+              >
+                <ShoppingBag className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
+                {cartItemCount > 0 && (
+                  <span
+                    data-testid="composer-cart-badge"
+                    className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded bg-forest text-white text-[10px] font-medium leading-none tabular-nums"
+                  >
+                    {cartItemCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <textarea
               ref={textareaRef}
               id="chat-composer-input"
