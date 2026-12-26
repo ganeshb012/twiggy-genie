@@ -17,7 +17,14 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const isGroupInvite = /^\/groups\/join\/[^/]+$/.test(location.pathname);
+    return (
+      <Navigate
+        to="/login"
+        state={isGroupInvite ? { from: location } : undefined}
+        replace
+      />
+    );
   }
 
   return <>{children}</>;

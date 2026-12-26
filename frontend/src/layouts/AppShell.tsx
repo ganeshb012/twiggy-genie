@@ -66,8 +66,8 @@ export function AppShell({
   const [cartOpen, setCartOpen] = useState(false);
 
   const handleSignOut = () => {
+    navigate("/login", { replace: true, state: null });
     logout();
-    navigate("/login", { replace: true });
   };
 
   const sidebarContent = (

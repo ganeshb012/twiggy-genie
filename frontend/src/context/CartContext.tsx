@@ -238,8 +238,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated || !token) {
+      mutationEpochRef.current += 1;
+      activeConversationIdRef.current = null;
+      pendingRef.current.clear();
+      clearingRef.current = false;
+      approvingRef.current = false;
       cartRef.current = null;
       setCart(null);
+      setIsLoading(false);
+      setIsClearing(false);
+      setIsApprovingBudget(false);
+      setPendingDishIds(new Set());
       setError(null);
       setPendingBudgetApproval(null);
       setBudgetApprovedNotice(null);

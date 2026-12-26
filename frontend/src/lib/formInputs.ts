@@ -33,9 +33,10 @@ export function parseBudgetInput(
 }
 
 /**
- * Extract a safe same-origin relative redirect path from router location state.
- * Prevents open redirects (`//evil.com`, `https://...`, backslashes, control chars).
- * Keeps invite tokens strictly in-memory in router state instead of query strings/logs.
+ * Extract a safe post-authentication redirect path from router location state.
+ * Only preserves same-origin group invitation links (`/groups/join/<token>`) so
+ * a fresh login or registration never lands on a previous user's conversation or
+ * private route. Prevents open redirects (`//evil.com`, `https://...`, backslashes).
  */
 export function getSafeRedirectPath(locationState: unknown, fallback = "/"): string {
   const from = (locationState as { from?: { pathname?: unknown } } | null)?.from;
@@ -47,12 +48,11 @@ export function getSafeRedirectPath(locationState: unknown, fallback = "/"): str
   if (pathname.includes("://") || pathname.includes("\\")) {
     return fallback;
   }
-  // Reject ASCII control characters
   if (/[\u0000-\u001F\u007F]/.test(pathname)) {
     return fallback;
   }
-  // Never bounce back to auth pages
-  if (pathname === "/login" || pathname === "/register") {
+  // Only resume group invitation links after fresh login/registration
+  if (!/^\/groups\/join\/[^/]+$/.test(pathname)) {
     return fallback;
   }
 
