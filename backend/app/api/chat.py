@@ -123,6 +123,7 @@ async def chat_stream_endpoint(
                             "awaiting_confirmation": result.awaiting_confirmation,
                             "confirmation_stage": result.confirmation_stage,
                             "order_id": (result.order or {}).get("order_id"),
+                            **({"token_usage": result.token_usage} if result.token_usage else {}),
                         },
                     )
                 )

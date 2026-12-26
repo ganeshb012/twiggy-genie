@@ -75,6 +75,7 @@ class OrderAgentTurnResult:
     order: dict[str, Any] | None = None
     error: str | None = None
     messages: list[BaseMessage] = field(default_factory=list)
+    token_usage: dict[str, int] | None = None
 
 
 def _parse_dt(raw: str | datetime | None) -> datetime:
@@ -101,6 +102,119 @@ async def _emit(
     await on_event(event_type, payload)
 
 
+def _extract_usage_counts(msg: Any) -> dict[str, int] | None:
+    """Extract genuine provider token counts from a LangChain AIMessage if present."""
+    raw = getattr(msg, "usage_metadata", None)
+    if not isinstance(raw, dict):
+        return None
+    inp = raw.get("input_tokens")
+    out = raw.get("output_tokens")
+    tot = raw.get("total_tokens")
+    if inp is None and out is None and tot is None:
+        return None
+    in_val = int(inp or 0)
+    out_val = int(out or 0)
+    tot_val = int(tot) if tot is not None else (in_val + out_val)
+    return {"input_tokens": in_val, "output_tokens": out_val, "total_tokens": tot_val}
+
+
+def _accumulate_usage(acc: dict[str, int], msg: Any) -> None:
+    counts = _extract_usage_counts(msg)
+    if not counts:
+        return
+    acc["input_tokens"] = acc.get("input_tokens", 0) + counts["input_tokens"]
+    acc["output_tokens"] = acc.get("output_tokens", 0) + counts["output_tokens"]
+    acc["total_tokens"] = acc.get("total_tokens", 0) + counts["total_tokens"]
+
+
+_ABNORMAL_FINISH_REASONS: frozenset[str] = frozenset(
+    {
+        "max_tokens",
+        "length",
+        "safety",
+        "recitation",
+        "malformed_function_call",
+        "unexpected_tool_call",
+        "prohibited_content",
+        "blocklist",
+        "spii",
+        "other",
+    }
+)
+
+
+def _is_incomplete_response(text: str, response_metadata: dict[str, Any] | None = None) -> bool:
+    """Detect empty, abnormally stopped, or visibly truncated assistant responses."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    if isinstance(response_metadata, dict):
+        for key in ("finish_reason", "normalized_finish_reason"):
+            val = str(response_metadata.get(key) or "").strip().lower()
+            if val in _ABNORMAL_FINISH_REASONS:
+                return True
+    # Obviously cut-off very short fragments (e.g., "I'", "Here", "It'")
+    if len(cleaned) < 12 and cleaned[-1] not in ".!?।":
+        return True
+    if cleaned.endswith("'") and len(cleaned) < 40:
+        return True
+    return False
+
+
+def _build_grounded_fallback(
+    captured_catalogue: list[dict[str, Any]] | None,
+    tool_trace: list[dict[str, Any]],
+) -> str:
+    """Deterministic grounded fallback when bounded tool search ends without text.
+
+    Strictly uses verified retrieved MCP results; never fabricates restaurants,
+    dishes, prices, or IDs, and never claims an order was placed.
+    """
+    restaurant_names: list[str] = []
+    dish_labels: list[str] = []
+    for entry in captured_catalogue or []:
+        if entry.get("kind") == "restaurants":
+            for r in entry.get("items") or []:
+                name = str(r.get("name") or "").strip()
+                if name and name not in restaurant_names:
+                    restaurant_names.append(name)
+        elif entry.get("kind") == "menu":
+            menu_obj = entry.get("menu") or {}
+            rest_name = str((menu_obj.get("restaurant") or {}).get("name") or "").strip()
+            if rest_name and rest_name not in restaurant_names:
+                restaurant_names.append(rest_name)
+            for d in menu_obj.get("items") or []:
+                d_name = str(d.get("name") or "").strip()
+                d_price = d.get("price")
+                if d_name:
+                    label = f"{d_name} (₹{d_price})" if d_price is not None else d_name
+                    if label not in dish_labels:
+                        dish_labels.append(label)
+
+    if dish_labels:
+        shown = ", ".join(dish_labels[:3])
+        return (
+            f"I checked the available options matching your restrictions and found: {shown}. "
+            "Would you like me to add one of these to your cart, or adjust your cuisine or budget?"
+        )
+    if restaurant_names:
+        shown = ", ".join(restaurant_names[:3])
+        return (
+            f"I searched open restaurants matching your preferences and found: {shown}. "
+            "Would you like me to check a specific menu or adjust your filters (budget, spice, or cuisine)?"
+        )
+    if tool_trace:
+        return (
+            "I couldn't find an open restaurant or dish matching all of your current dietary, "
+            "allergen, and budget restrictions. Would you like to try a different cuisine or "
+            "adjust your budget?"
+        )
+    return (
+        "Could you share a bit more detail about what you'd like to eat, such as a cuisine, "
+        "dish, or budget?"
+    )
+
+
 async def _stream_or_invoke_llm(
     llm_with_tools: Any,
     messages: list[BaseMessage],
@@ -123,13 +237,15 @@ async def _stream_or_invoke_llm(
         await asyncio.wait_for(_consume(), timeout=timeout_seconds)
         if merged is None:
             return AIMessage(content=""), False
-        # Convert AIMessageChunk -> AIMessage preserving tool_calls.
+        # Convert AIMessageChunk -> AIMessage preserving tool_calls, usage_metadata, and response_metadata.
         if isinstance(merged, AIMessage):
             return merged, streamed_text
         return (
             AIMessage(
                 content=_extract_text(getattr(merged, "content", ""), preserve_whitespace=True),
                 tool_calls=list(getattr(merged, "tool_calls", None) or []),
+                usage_metadata=getattr(merged, "usage_metadata", None),
+                response_metadata=dict(getattr(merged, "response_metadata", None) or {}),
             ),
             streamed_text,
         )
@@ -259,6 +375,7 @@ def _build_order_agent_graph(
     db_factory: Any | None = None,
     captured_catalogue: list[dict[str, Any]] | None = None,
     captured_tracking: list[dict[str, Any]] | None = None,
+    usage_accumulator: dict[str, int] | None = None,
     on_event: Any | None = None,
     llm_timeout_seconds: float = 30.0,
     mcp_timeout_seconds: float = 20.0,
@@ -276,6 +393,8 @@ def _build_order_agent_graph(
                 llm_timeout_seconds,
                 on_event,
             )
+            if usage_accumulator is not None:
+                _accumulate_usage(usage_accumulator, ai_msg)
             if did_stream:
                 streamed_any_text["value"] = True
         except asyncio.TimeoutError:
@@ -555,6 +674,59 @@ def _build_order_agent_graph(
             out["messages"] = tool_messages + [AIMessage(content=preview_resp)]
         return out
 
+    async def finalize_node(state: OrderAgentState) -> dict[str, Any]:
+        """Generate a grounded final answer using ONLY retrieved tool outputs (no tools bound)."""
+        messages = list(state.get("messages") or [])
+        if messages and isinstance(messages[-1], AIMessage):
+            last_msg = messages[-1]
+            has_tc = bool(getattr(last_msg, "tool_calls", None) or [])
+            last_txt = _extract_text(last_msg.content)
+            last_meta = getattr(last_msg, "response_metadata", None)
+            if has_tc or _is_incomplete_response(last_txt, last_meta):
+                messages = messages[:-1]
+
+        synth_prompt = SystemMessage(
+            content=(
+                "Provide a complete, concise final answer for the user now. "
+                "Do NOT request any more tools. Using ONLY the verified tool results "
+                "already present above (never invent restaurants, dishes, prices, or IDs), "
+                "write a complete, honest, helpful response in the user's language. "
+                "If no compatible restaurant or dish matched all restrictions (diet, "
+                "allergens, budget, or city), explain that clearly and suggest verified "
+                "alternatives or ask a clarifying question. Never display internal catalogue "
+                "IDs (such as R005 or D0417) and never claim an order has been placed."
+            )
+        )
+        synth_messages = [*messages, synth_prompt]
+        synth_text = ""
+        synth_meta: dict[str, Any] | None = None
+        try:
+            ai_msg, did_stream = await _stream_or_invoke_llm(
+                llm,
+                synth_messages,
+                llm_timeout_seconds,
+                on_event,
+            )
+            if usage_accumulator is not None:
+                _accumulate_usage(usage_accumulator, ai_msg)
+            if did_stream:
+                streamed_any_text["value"] = True
+            synth_text = _extract_text(ai_msg.content).strip()
+            synth_meta = getattr(ai_msg, "response_metadata", None)
+        except Exception:
+            synth_text = ""
+
+        if _is_incomplete_response(synth_text, synth_meta):
+            synth_text = _build_grounded_fallback(
+                captured_catalogue,
+                list(state.get("tool_trace") or []),
+            )
+            if on_event is not None:
+                await _emit(on_event, "text_delta", {"delta": synth_text})
+                streamed_any_text["value"] = True
+
+        return {"messages": [AIMessage(content=synth_text)], "error": None}
+
     def after_agent(state: OrderAgentState) -> str:
         if state.get("error"):
             return END
@@ -562,10 +734,16 @@ def _build_order_agent_graph(
         if not messages:
             return END
         last = messages[-1]
-        if not (getattr(last, "tool_calls", None) or []):
+        has_tool_calls = bool(getattr(last, "tool_calls", None) or [])
+        if not has_tool_calls:
+            if _is_incomplete_response(
+                _extract_text(getattr(last, "content", "")),
+                getattr(last, "response_metadata", None),
+            ):
+                return "finalize"
             return END
         if int(state.get("iteration_count") or 0) >= int(state.get("max_iterations") or 6):
-            return END
+            return "finalize"
         return "tools"
 
     def after_tools(state: OrderAgentState) -> str:
@@ -576,9 +754,15 @@ def _build_order_agent_graph(
     graph = StateGraph(OrderAgentState)
     graph.add_node("agent", agent_node)
     graph.add_node("tools", tools_node)
+    graph.add_node("finalize", finalize_node)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", after_agent, {"tools": "tools", END: END})
+    graph.add_conditional_edges(
+        "agent",
+        after_agent,
+        {"tools": "tools", "finalize": "finalize", END: END},
+    )
     graph.add_conditional_edges("tools", after_tools, {"agent": "agent", END: END})
+    graph.add_edge("finalize", END)
     return graph.compile()
 
 
@@ -1152,6 +1336,7 @@ async def run_order_agent_turn(
         for t in llm_tools
     ]
     model = llm if llm is not None else build_chat_model()
+    usage_accumulator: dict[str, int] = {}
     graph = _build_order_agent_graph(
         mcp_client=client,
         llm=model,
@@ -1161,6 +1346,7 @@ async def run_order_agent_turn(
         db_factory=active_db_factory,
         captured_catalogue=captured_catalogue,
         captured_tracking=captured_tracking,
+        usage_accumulator=usage_accumulator,
         on_event=on_event,
         llm_timeout_seconds=llm_timeout_seconds,
         mcp_timeout_seconds=mcp_timeout_seconds,
@@ -1206,6 +1392,7 @@ async def run_order_agent_turn(
             save_conversation_memory(db, user_id, conversation_id, conv_memory)
 
     out_messages = list(final_state.get("messages") or [])
+    measured_usage = usage_accumulator if usage_accumulator.get("total_tokens", 0) > 0 else None
     awaiting = bool(final_state.get("awaiting_confirmation"))
     if awaiting and final_state.get("preview_response"):
         preview_txt = str(final_state["preview_response"])
@@ -1220,6 +1407,7 @@ async def run_order_agent_turn(
                 awaiting_confirmation=True,
                 confirmation_stage="initial",
                 messages=out_messages,
+                token_usage=measured_usage,
             )
         )
 
@@ -1234,5 +1422,6 @@ async def run_order_agent_turn(
             enforced_budget=explicit_budget,
             error=final_state.get("error"),
             messages=out_messages,
+            token_usage=measured_usage,
         )
     )

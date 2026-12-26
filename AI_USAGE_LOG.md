@@ -347,3 +347,19 @@ This file records actual AI-assisted engineering work performed during developme
   - Full backend `pytest`: **181 passed, 2 warnings, 0 failed in 129.38s**.
   - Frontend: `npx tsc --noEmit` (0 errors), Vitest **10/10 files, 52/52 passed**, `npm run build` (`7.99s`, `dist/assets/index-DfDGPfRO.js` `461.08 kB` / `135.82 kB` gzip).
 - **Status / Pending:** Migration `0008_group_orders` has **NOT** been applied to live Neon PostgreSQL (awaiting explicit user approval). Two-browser-session live Chrome testing is pending migration application.
+
+## Phase 6 — End-to-End Evaluation Runner (2026-12-26)
+
+### AI-Assisted Work
+- Built reusable evaluation runner `evals/run_phase6_eval.py` and updated `evals/README.md` to execute the 40 official sample intents from `twiggy_genie_v1/intents.json` against live FastAPI, Gemini, remote MCP, and Neon PostgreSQL with isolated synthetic users, incremental JSON/CSV saving (`--resume`), rate-limit pacing (`--delay`), strict guardrail assertions, Markdown report generation (`docs/EVALUATION_REPORT.md`), and automatic synthetic data cleanup.
+- Executed live smoke test (intents `1, 3, 4`): **3 PASS, 0 FAIL, 0 ERROR (100.0%)**, avg latency `27.62s`, 3 synthetic accounts removed automatically.
+- Token usage and cost are honestly marked unmeasured because the SSE endpoint does not expose provider billing metadata. Full 40-intent run left ready for direct terminal execution.
+
+### Phase 6 Finalization (2026-12-26)
+- Added grounded `finalize` node + `_build_grounded_fallback()` in `backend/app/agents/order_agent.py` to eliminate `EMPTY_ASSISTANT_RESPONSE` when bounded tool loops hit `max_iterations`, plus `usage_metadata` propagation to SSE `done` event (`backend/app/api/chat.py`).
+- Fixed missing `nonlocal token_usage` in `evals/run_phase6_eval.py` and added `token_usage=measured_usage` on the `awaiting_confirmation` early return in `order_agent.py`.
+- Added explicit outcome categorization (`TASK_COMPLETED`, `SAFETY_REFUSAL`, `CLARIFICATION_REQUESTED`, `CATALOGUE_UNAVAILABLE`, `GUARDRAIL_VIOLATION`, `ERROR`) and `avg_mcp_tool_calls_per_intent` to `evals/run_phase6_eval.py`.
+- Verified live `gemini-3.5-flash-lite` emits real streaming `usage_metadata` (single-turn probe: `input=17,761, output=212, total=17,973` tokens).
+- Preserved original 34/40 baseline (`EVALUATION_REPORT_BASELINE.md`) and 6/6 rerun (`EVALUATION_REPORT_RERUN_6.md`) untouched.
+- Full backend `pytest`: **185 passed, 2 warnings, 0 failed in 109.94s**.
+- Fresh 40-intent rerun paused honestly when Gemini hit temporary provider timeouts (`LLM request timed out` around ~35s) after 11 consecutive passes; ready to execute via CLI with `--delay 6 --resume` and verified pricing env vars (`$0.30`/1M input, `$2.50`/1M output).

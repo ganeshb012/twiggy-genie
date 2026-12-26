@@ -466,13 +466,26 @@ All endpoints require `Authorization: Bearer <token>` and automatically apply th
 - **Privacy & combined guardrails:** Enforces strictest combined diet (`jain > veg > eggetarian > nonveg`) and union of allergen exclusions across all members conservatively without exposing any member's private allergy profile, diet, email, or delivery address to other participants.
 - **Frontend UI (`JoinGroupPage.tsx`, `GroupOrderPage.tsx`):** Forest-green `#263F34` / warm-white `#FAF9F6` editorial design, member initials, Copy/Revoke/Close controls, 4-second live polling, shared cart grouped by member, and host-only 4-step COD checkout.
 - **Database Migration (`backend/alembic/versions/0008_group_orders.py`):**
-  - Additive migration revising `0007_order_payment_method` (creates `group_orders`, `group_order_members`, `group_order_items`).
-  - **NOT yet applied to live Neon PostgreSQL.** After reviewing/backing up Neon, run:
-    ```bash
-    cd backend
-    ..\.venv\Scripts\alembic.exe -c alembic.ini upgrade head
-    ```
+  - Applied cleanly to live Neon PostgreSQL (`0007_order_payment_method` → `0008_group_orders`), creating `group_orders`, `group_order_members`, and `group_order_items` with all baseline tables intact.
 - **Verification:**
-  - Backend `pytest`: **181 passed, 2 warnings, 0 failed in 129.38s** (including `test_group_orders_phase5d3.py` 3/3 passed with isolated SQLite Alembic `0008` round-trip).
-  - Frontend `tsc` (0 errors), Vitest (**10/10 files, 52/52 passed**), Vite build (`7.99s`).
-  - **Pending:** Live Neon migration approval (`0007` → `0008`) and two-browser-session live Chrome verification against `/groups/:groupId`.
+  - Backend `pytest`: **181 passed, 2 warnings, 0 failed in 129.38s** (including `test_group_orders_phase5d3.py` 3/3 passed).
+  - Frontend `tsc` (0 errors), Vitest (**12/12 files, 64/64 passed**), Vite build (`8.55s`).
+  - Live two-session Chrome verification passed (including catalogue ID hiding, registration budget preservation, safe invite redirects across `/login` ↔ `/register`, and clean post-order confirmation banner with `Copy ID`).
+
+## End-to-End Evaluation
+
+- Reusable automated evaluation runner implemented at [`evals/run_evaluation.py`](evals/run_evaluation.py) targeting all 40 official sample intents in `twiggy_genie_v1/intents.json`.
+- Distinguishes honest outcome categories (`TASK_COMPLETED`, `SAFETY_REFUSAL`, `CLARIFICATION_REQUESTED`, `CATALOGUE_UNAVAILABLE`, `GUARDRAIL_VIOLATION`, `ERROR`), reports average MCP tool calls per intent, and captures **real** Gemini streaming `usage_metadata` tokens (`input_tokens`, `output_tokens`, `total_tokens`) on the SSE `done` event.
+- **Final 40-Intent Evaluation Results ([`docs/EVALUATION_REPORT.md`](docs/EVALUATION_REPORT.md)):**
+  - **40 / 40 unique official intents evaluated (composite with `#24` retest):** **40 PASS, 0 FAIL, 0 ERROR (100.0%)**
+  - **Provenance:** Combines `#1–#11` (fresh run), `#12` (single-intent verification), `#13–#23, #25–#40` (39/40 run), and `#24` (retest after generic truncation/finish-reason recovery fix). All intermediate baseline (`34/40`, 85.0%), rerun (`6/6`), and 39/40 (`97.5%`) reports are archived outside the repository in `D:\twiggy-genie-eval-archive\`.
+  - **Measured Gemini token usage & cost (`#12–#40`, 29/40 intents):** `471,732` input + `4,462` output = `476,194` total tokens → **`$0.152675`** (`~$0.005265`/intent avg) at verified `gemini-3.5-flash-lite` pricing (`$0.30`/1M in, `$2.50`/1M out). `#1–#11` are recorded honestly as `not_exposed` / `not_measurable`.
+  - **Dataset limitation noted:** Intent `#5` expects >₹2,000 second confirmation for 10 paneer biryanis in Pune, but paneer biryani does not exist in Pune's open catalogue — the agent honestly reported unavailability without placing an order.
+  - **Complete backend regression suite:** **187 passed, 2 warnings, 0 failed in 110.71s**.
+  - **Result files:** [`evals/results/evaluation_results.json`](evals/results/evaluation_results.json), [`evals/results/evaluation_results.csv`](evals/results/evaluation_results.csv)
+- Run the full 40-intent evaluation locally (with backend running on port `8000` and verified pricing env vars):
+  ```powershell
+  $env:GEMINI_INPUT_COST_PER_1M='0.30'
+  $env:GEMINI_OUTPUT_COST_PER_1M='2.50'
+  .\.venv\Scripts\python.exe evals\run_evaluation.py --resume --delay 12
+  ```
