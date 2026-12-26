@@ -537,7 +537,7 @@ export function WorkspacePage() {
                       : null,
                 },
               }));
-              void refreshCart();
+              void refreshCart(undefined, { force: true });
               return;
             }
 

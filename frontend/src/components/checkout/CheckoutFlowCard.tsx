@@ -226,7 +226,7 @@ export function CheckoutFlowCard({
       if (resp.order_placed && resp.order) {
         setPlacedOrder(resp.order);
         setStep("placed");
-        void refreshCart(conversationId);
+        void refreshCart(conversationId, { force: true });
         onOrderPlaced?.(resp.order);
       } else if (resp.stage) {
         setStage(resp.stage);

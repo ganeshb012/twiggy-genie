@@ -56,7 +56,10 @@ interface CartContextValue {
   isDishPending: (dishId: string) => boolean;
   getItemQuantity: (dishId: string) => number;
   getItem: (dishId: string) => CartItemResponse | undefined;
-  refreshCart: (conversationIdOverride?: string | null) => Promise<void>;
+  refreshCart: (
+    conversationIdOverride?: string | null,
+    options?: { force?: boolean }
+  ) => Promise<void>;
   setActiveConversationId: (conversationId: string | null) => void;
   applyAuthoritativeCart: (incoming: CartResponse, options?: ApplyCartOptions) => boolean;
   addItem: (payload: CartAddItemRequest, dishName?: string) => Promise<boolean>;
@@ -199,42 +202,53 @@ export function CartProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const refreshCart = useCallback(async (conversationIdOverride?: string | null) => {
-    if (!isAuthenticated || !token) {
-      mutationEpochRef.current += 1;
-      cartRef.current = null;
-      setCart(null);
-      setPendingBudgetApproval(null);
-      setBudgetApprovedNotice(null);
-      setIsLoading(false);
-      return;
-    }
-
-    const convId =
-      conversationIdOverride !== undefined
-        ? conversationIdOverride
-        : activeConversationIdRef.current;
-
-    const startEpoch = mutationEpochRef.current;
-    setIsLoading(true);
-    try {
-      const latest = await api.cart.get(convId);
-      if (mutationEpochRef.current !== startEpoch) {
+  const refreshCart = useCallback(
+    async (
+      conversationIdOverride?: string | null,
+      options?: { force?: boolean }
+    ) => {
+      if (!isAuthenticated || !token) {
+        mutationEpochRef.current += 1;
+        cartRef.current = null;
+        setCart(null);
+        setPendingBudgetApproval(null);
+        setBudgetApprovedNotice(null);
+        setIsLoading(false);
         return;
       }
-      applyAuthoritativeCart(latest, { force: !cartRef.current });
-      setError((prev) => (prev?.code === "LOAD_ERROR" ? null : prev));
-    } catch (err: unknown) {
-      if (mutationEpochRef.current !== startEpoch) {
-        return;
+
+      const convId =
+        conversationIdOverride !== undefined
+          ? conversationIdOverride
+          : activeConversationIdRef.current;
+
+      const forceSync = Boolean(options?.force);
+      if (forceSync) {
+        // Invalidate any slower in-flight GET/SSE responses started before order placement.
+        mutationEpochRef.current += 1;
       }
-      const message =
-        err instanceof ApiError ? err.message : "Could not load your cart.";
-      setError({ code: "LOAD_ERROR", message });
-    } finally {
-      setIsLoading(false);
-    }
-  }, [applyAuthoritativeCart, isAuthenticated, token]);
+      const startEpoch = mutationEpochRef.current;
+      setIsLoading(true);
+      try {
+        const latest = await api.cart.get(convId);
+        if (mutationEpochRef.current !== startEpoch) {
+          return;
+        }
+        applyAuthoritativeCart(latest, { force: forceSync || !cartRef.current });
+        setError((prev) => (prev?.code === "LOAD_ERROR" ? null : prev));
+      } catch (err: unknown) {
+        if (mutationEpochRef.current !== startEpoch) {
+          return;
+        }
+        const message =
+          err instanceof ApiError ? err.message : "Could not load your cart.";
+        setError({ code: "LOAD_ERROR", message });
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [applyAuthoritativeCart, isAuthenticated, token]
+  );
 
   useEffect(() => {
     if (!isAuthenticated || !token) {
